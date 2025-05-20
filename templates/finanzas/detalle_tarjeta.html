@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ tarjeta.nombre }} - Saldo{% endblock %}
+{% block body_class %}dashboard-background{% endblock %}
+
+{% block content %}
+<div class="profile-form-container">
+    <h2>💳 {{ tarjeta.nombre }} {% if tarjeta.entidad %}({{ tarjeta.entidad }}){% endif %}</h2>
+    <p>Mes actual: {{ registro.mes }}/{{ registro.anio }}</p>
+
+    <form method="post">
+        {% csrf_token %}
+        {% if form.errors %}
+            <div class="form-errors">
+                {{ form.errors }}
+            </div>
+        {% endif %}
+
+        <div class="form-group">
+            <label for="id_saldo">Saldo</label>
+            {{ form.saldo }}
+        </div>
+        <div class="form-group">
+            <label for="id_mes">Mes</label>
+            {{ form.mes }}
+        </div>
+        <div class="form-group">
+            <label for="id_anio">Año</label>
+            {{ form.anio }}
+        </div>
+
+        <div style="display: flex; justify-content: center; gap: 20px; margin-top: 20px;">
+            <button type="submit" class="btn btn-primary">Guardar saldo</button>
+            <button type="button" class="btn btn-danger" onclick="window.location.href='{% url 'gestionar_cuentas' %}'">Cancelar</button>
+        </div>
+    </form>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const tarjetaId = '{{ tarjeta.id }}';
+        const mesSelect = document.getElementById('id_mes');
+        const anioSelect = document.getElementById('id_anio');
+        const saldoInput = document.getElementById('id_saldo');
+    
+        function actualizarSaldo() {
+            const mes = mesSelect.value;
+            const anio = anioSelect.value;
+    
+            fetch("{% url 'obtener_saldo_tarjeta_ajax' %}?tarjeta_id=" + tarjetaId + "&mes=" + mes + "&anio=" + anio)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success && data.saldo !== null) {
+                        saldoInput.value = data.saldo;
+                    } else {
+                        saldoInput.value = '';
+                    }
+    
+                    // Glow visual
+                    saldoInput.classList.add('glow-temporal');
+                    setTimeout(() => saldoInput.classList.remove('glow-temporal'), 700);
+                });
+        }
+    
+        mesSelect.addEventListener('change', actualizarSaldo);
+        anioSelect.addEventListener('change', actualizarSaldo);
+    });
+    </script>    
+{% endblock %}
