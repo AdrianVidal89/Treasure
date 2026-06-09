@@ -1,0 +1,636 @@
+{% extends "base.html" %}
+{% block title %}Distribución — {{ d.mes_nombre }} {{ d.anio }}{% endblock %}
+{% load l10n %}
+
+{% block content %}
+<div class="panel">
+
+<!-- ===== CABECERA ===== -->
+<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+    <h2 class="titulo-glow" style="margin:0;">💰 Distribución mensual</h2>
+    <form method="get" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select name="mes" onchange="this.form.submit()" class="sel-sm">
+            {% for num, nombre in meses %}
+            <option value="{{ num }}" {% if num == mes_actual %}selected{% endif %}>{{ nombre }}</option>
+            {% endfor %}
+        </select>
+        <select name="anio" onchange="this.form.submit()" class="sel-sm">
+            {% for a in anios %}
+            <option value="{{ a }}" {% if a == anio_actual %}selected{% endif %}>{{ a }}</option>
+            {% endfor %}
+        </select>
+        <a href="{% url 'finanzas:resumen_anual' %}?anio={{ anio_actual }}" class="btn btn-secondary" style="font-size:0.8rem; padding:8px 14px;">📅 Ver año</a>
+    </form>
+</div>
+
+{% for msg in messages %}
+<div class="msg-toast msg-{{ msg.tags }}">{{ msg }}</div>
+{% endfor %}
+
+<!-- ===== KPIs ===== -->
+<div class="kpi-bar">
+    <div class="kpi-item">
+        <div class="kpi-label">Ingresos</div>
+        <div class="kpi-valor" style="color:#00ff88;">€{{ d.ingreso_base_hogar|floatformat:2 }}</div>
+    </div>
+    <div class="kpi-item">
+        <div class="kpi-label">Gastos</div>
+        <div class="kpi-valor" style="color:#ff4d4d;">€{{ d.total_gastos_all|floatformat:2 }}</div>
+    </div>
+    <div class="kpi-item">
+        <div class="kpi-label">Ahorro</div>
+        <div class="kpi-valor" style="color:#00d1ff;">€{{ d.total_ahorro|floatformat:2 }}</div>
+    </div>
+    <div class="kpi-item">
+        <div class="kpi-label">Inversión</div>
+        <div class="kpi-valor" style="color:#a259ff;">€{{ d.total_inversion|floatformat:2 }}</div>
+    </div>
+    <div class="kpi-item">
+        <div class="kpi-label">Libre</div>
+        <div class="kpi-valor" style="color:{% if d.libre_total >= 0 %}#ffaa00{% else %}#ff4d4d{% endif %};">€{{ d.libre_total|floatformat:2 }}</div>
+    </div>
+    <div class="kpi-item">
+        <div class="kpi-label">Tasa ahorro</div>
+        <div class="kpi-valor semaforo-{{ d.semaforo }}">{{ d.tasa_ahorro }}%</div>
+    </div>
+</div>
+
+<!-- ===== BARRA DISTRIBUCIÓN ===== -->
+<div class="dist-bar-wrap">
+
+    <div class="dist-bar">
+        {% if d.pct_gastos > 0 %}<div class="dist-seg seg-gastos" style="width:{{ d.pct_gastos|unlocalize }}%;">{% if d.pct_gastos > 8 %}{{ d.pct_gastos }}%{% endif %}</div>{% endif %}
+        {% if d.pct_ahorro > 0 %}<div class="dist-seg seg-ahorro" style="width:{{ d.pct_ahorro|unlocalize }}%;">{% if d.pct_ahorro > 8 %}{{ d.pct_ahorro }}%{% endif %}</div>{% endif %}
+        {% if d.pct_inversion > 0 %}<div class="dist-seg seg-inversion" style="width:{{ d.pct_inversion|unlocalize }}%;">{% if d.pct_inversion > 8 %}{{ d.pct_inversion }}%{% endif %}</div>{% endif %}
+        {% if d.pct_libre > 0 %}<div class="dist-seg seg-libre" style="width:{{ d.pct_libre|unlocalize }}%;">{% if d.pct_libre > 8 %}{{ d.pct_libre }}%{% endif %}</div>{% endif %}
+    </div>
+
+    <div class="dist-legend">
+        {% if d.pct_gastos > 0 %}<span class="dist-legend-item"><span class="dist-dot" style="background:#ff4d4d;"></span>Gastos {{ d.pct_gastos }}%</span>{% endif %}
+        {% if d.pct_ahorro > 0 %}<span class="dist-legend-item"><span class="dist-dot" style="background:#00d1ff;"></span>Ahorro {{ d.pct_ahorro }}%</span>{% endif %}
+        {% if d.pct_inversion > 0 %}<span class="dist-legend-item"><span class="dist-dot" style="background:#a259ff;"></span>Inversión {{ d.pct_inversion }}%</span>{% endif %}
+        {% if d.pct_libre > 0 %}<span class="dist-legend-item"><span class="dist-dot" style="background:#ffaa00;"></span>Libre {{ d.pct_libre }}%</span>{% endif %}
+    </div>
+</div>
+
+<!-- ===== AVISOS ===== -->
+{% for dm in d.datos_miembros %}
+{% if dm.ajustes_mes %}
+<div class="aviso-box aviso-ajuste">
+    <span class="aviso-titulo">✏️ {{ dm.miembro.user.first_name|default:dm.miembro.user.username }} — ingreso ajustado:</span>
+    {% for aj in dm.ajustes_mes %}
+    <span style="color:#fff; margin-left:10px;">{{ aj.fuente }}: <strong>€{{ aj.importe_ajustado|floatformat:2 }}</strong> <span style="color:var(--muted); font-size:0.72rem;">(base: €{{ aj.importe_base|floatformat:2 }})</span></span>
+    {% endfor %}
+</div>
+{% endif %}
+{% if dm.extras_mes %}
+<div class="aviso-box aviso-extra">
+    <span class="aviso-titulo" style="color:#00d1ff;">⚡ {{ dm.miembro.user.first_name|default:dm.miembro.user.username }} — extras:</span>
+    {% for ex in dm.extras_mes %}
+    <span style="color:#fff; margin-left:10px;">{{ ex.fuente }}: <strong>+€{{ ex.importe|floatformat:2 }}</strong></span>
+    {% endfor %}
+</div>
+{% endif %}
+{% endfor %}
+
+<!-- ===== REGLAS ===== -->
+<div class="section-title" style="display:flex; justify-content:space-between; align-items:center;">
+    <span>⚙️ Reglas de reparto</span>
+    <button onclick="abrirModalRegla()" class="btn btn-secondary" style="font-size:0.8rem;padding:8px 14px;">＋ Nueva regla</button>
+</div>
+{% for regla in reglas %}
+<div class="regla-pill" style="border-left-color: {{ regla.color }};">
+    <div class="regla-pill-info">
+        <div class="regla-pill-nombre">{{ regla.nombre }}</div>
+        <div class="regla-pill-sub">
+            {% if regla.tipo_regla == 'porcentaje' %}{{ regla.porcentaje }}%{% else %}€{{ regla.importe_fijo }}/mes{% endif %}
+            {% if regla.fondo %} → {{ regla.fondo.nombre }}{% endif %}
+            {% if regla.usuario %} · 👤 {{ regla.usuario.first_name|default:regla.usuario.username }}{% else %} · 🏠 Hogar{% endif %}
+            {% if regla.solo_mes %} · solo mes {{ regla.solo_mes }}{% endif %}
+        </div>
+    </div>
+    <div style="display:flex; gap:6px;">
+        <button onclick="editarRegla({{ regla.id }},'{{ regla.nombre|escapejs }}','{{ regla.tipo_regla }}','{{ regla.porcentaje }}','{{ regla.importe_fijo }}','{{ regla.fondo_id|default:"" }}','{{ regla.usuario_id|default:"" }}','{{ regla.color }}','{{ regla.solo_mes|default:"" }}')" class="r-btn">✏️</button>
+        <form method="post" action="{% url 'finanzas:eliminar_regla' regla.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" onclick="return confirm('¿Eliminar?')">🗑</button></form>
+    </div>
+</div>
+{% empty %}
+<p class="empty-msg">Sin reglas definidas.</p>
+{% endfor %}
+
+<!-- ===== FONDOS ===== -->
+<div class="section-title" style="display:flex; justify-content:space-between; align-items:center; margin-top:24px;">
+    <span>🗂 Fondos</span>
+    <button onclick="abrirModalFondo()" class="btn btn-secondary" style="font-size:0.8rem;padding:8px 14px;">＋ Nuevo fondo</button>
+</div>
+{% for fa in d.fondos_aportaciones %}
+<div class="regla-pill fondo-pill" style="border-left-color: {{ fa.fondo.color }};">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; width:100%;">
+        <div style="flex:1; min-width:0;">
+            <div class="regla-pill-nombre" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                {{ fa.fondo.nombre }}
+                {% if fa.fondo.tipo_fondo == 'comun' and fa.libre_fondo is not None %}
+                <span style="font-size:1rem; font-weight:700; color:{% if fa.libre_fondo >= 0 %}#00ff88{% else %}#ff4d4d{% endif %};">€{{ fa.libre_fondo|floatformat:2 }}</span>
+                <span style="font-size:0.72rem; color:var(--muted);">(bruto €{{ fa.total_aportacion_base|floatformat:2 }}{% if fa.gastos_cubiertos > 0 %} − gastos €{{ fa.gastos_cubiertos|floatformat:2 }}{% endif %}{% if fa.total_cascada_saliente > 0 %} − cascada €{{ fa.total_cascada_saliente|floatformat:2 }}{% endif %})</span>
+                {% else %}
+                <span style="font-size:1rem; font-weight:700; color:{{ fa.fondo.color }};">€{{ fa.total_aportacion_neta|floatformat:2 }}</span>
+                {% if fa.total_cascada_saliente > 0 %}
+                <span style="font-size:0.72rem; color:var(--muted);">(bruto €{{ fa.total_aportacion_base|floatformat:2 }} − cascada €{{ fa.total_cascada_saliente|floatformat:2 }})</span>
+                {% endif %}
+                {% endif %}
+            </div>
+            <div class="regla-pill-sub">
+                <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{{ fa.fondo.get_tipo_fondo_display }}</span>
+                {% if fa.fondo.cuenta_asociada %} · 🏦 {{ fa.fondo.cuenta_asociada }}{% endif %}
+                {% for ap in fa.aportantes %} · {{ ap.miembro.user.first_name|default:ap.miembro.user.username }} €{{ ap.importe_base|floatformat:0 }}{% endfor %}
+            </div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+            <button onclick="editarFondo({{ fa.fondo.id }},'{{ fa.fondo.nombre|escapejs }}','{{ fa.fondo.tipo_fondo }}','{{ fa.fondo.color }}','{{ fa.fondo.cuenta_asociada|escapejs }}')" class="r-btn">✏️</button>
+            {% if fa.fondo.tipo_fondo == 'comun' %}
+            <button onclick="abrirAsignarGastos({{ fa.fondo.id }},'{{ fa.fondo.nombre|escapejs }}')" class="r-btn" title="Asignar gastos">📋</button>
+            {% endif %}
+            <button onclick="abrirModalSubsobre({{ fa.fondo.id }},'{{ fa.fondo.nombre|escapejs }}')" class="r-btn">＋</button>
+            <form method="post" action="{% url 'finanzas:eliminar_fondo' fa.fondo.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" onclick="return confirm('¿Eliminar fondo?')">🗑</button></form>
+        </div>
+    </div>
+
+    <!-- Gastos cubiertos -->
+    {% if fa.fondo.tipo_fondo == 'comun' and fa.gastos_asignados %}
+    <div class="fondo-gastos-box">
+        <div style="color:#ff4d4d; font-weight:600; margin-bottom:4px;">Gastos cubiertos: €{{ fa.gastos_cubiertos|floatformat:2 }}</div>
+        {% for g in fa.gastos_asignados %}
+        <div style="color:var(--muted); padding:2px 0; display:flex; justify-content:space-between; align-items:center;">
+            <span>{{ g.nombre }} · €{{ g.importe_mensual|floatformat:2 }}/mes</span>
+            <form method="post" action="{% url 'finanzas:desasignar_gasto_fondo' g.id %}" style="margin:0;">
+                {% csrf_token %}
+                <button type="submit" class="r-btn" style="font-size:0.7rem; padding:2px 6px;" onclick="return confirm('¿Desasignar {{ g.nombre }}?')">✕</button>
+            </form>
+        </div>
+        {% endfor %}
+        {% if fa.libre_fondo is not None %}
+        <div style="margin-top:6px; color:{% if fa.libre_fondo >= 0 %}#ffaa00{% else %}#ff4d4d{% endif %}; font-weight:600;">
+            Remanente: {% if fa.libre_fondo >= 0 %}+{% endif %}€{{ fa.libre_fondo|floatformat:2 }}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Subsobres -->
+    {% for ss in fa.subsobres %}
+    <div class="subsobre-row">
+        <span>
+            <span style="color:#fff;">{{ ss.nombre }}</span>
+            <span style="font-size:0.7rem; color:var(--muted);">({{ ss.tipo }})</span>
+            {% if ss.fondo_destino %} → {{ ss.fondo_destino.nombre }}{% endif %}
+            {% if ss.solo_mes %}<span style="font-size:0.7rem; color:#ffaa00; margin-left:6px;">· solo {{ ss.solo_mes_display }}</span>{% endif %}
+        </span>
+        <div style="display:flex; align-items:center; gap:10px;">
+            <span style="color:#ffaa00; font-weight:600;">€{{ ss.importe|floatformat:2 }}</span>
+            <form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" style="font-size:0.7rem;" onclick="return confirm('¿Eliminar?')">✕</button></form>
+        </div>
+    </div>
+    {% endfor %}
+
+
+
+    {% if fa.subsobres %}
+    <div style="font-size:0.75rem; color:var(--muted); margin-top:8px; display:flex; justify-content:space-between;">
+        <span>Asignado: €{{ fa.total_cascada_saliente|floatformat:2 }}</span>
+        {% if fa.fondo.tipo_fondo == 'comun' and fa.libre_fondo is not None %}
+        <span style="color:{% if fa.libre_fondo >= 0 %}#00ff88{% else %}#ff4d4d{% endif %};">Libre: {% if fa.libre_fondo >= 0 %}+{% endif %}€{{ fa.libre_fondo|floatformat:2 }}</span>
+        {% else %}
+        <span style="color:{% if fa.total_aportacion_neta >= 0 %}#00ff88{% else %}#ff4d4d{% endif %};">Libre: {% if fa.total_aportacion_neta >= 0 %}+{% endif %}€{{ fa.total_aportacion_neta|floatformat:2 }}</span>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% empty %}
+<p class="empty-msg">Sin fondos definidos.</p>
+{% endfor %}
+
+<!-- ===== TRANSFERENCIAS ===== -->
+{% if d.transferencias %}
+<div class="section-title" style="margin-top:24px;">🔄 Transferencias del mes</div>
+{% for t in d.transferencias %}
+<div class="transfer-card" style="border-left-color: {{ t.color }};">
+    <div class="transfer-left">
+        <div class="transfer-sub">De: {{ t.origen }}</div>
+        <div style="font-size:0.9rem; font-weight:600;">{{ t.concepto }}{% if t.tipo == 'cascada' %} <span style="font-size:0.68rem; color:var(--muted);">(cascada)</span>{% endif %}</div>
+        <div class="transfer-sub">→ {{ t.destino }}</div>
+        {% if t.cuenta %}<div style="font-size:0.68rem; color:#00d1ff; margin-top:2px;">🏦 {{ t.cuenta }}</div>{% endif %}
+    </div>
+    <div style="font-size:1.1rem; font-weight:700; color:{{ t.color }};">€{{ t.importe_base|floatformat:2 }}</div>
+</div>
+{% endfor %}
+{% endif %}
+
+<!-- ===== RESUMEN POR PERSONA ===== -->
+<div class="section-title" style="margin-top:24px;">👤 Resumen por persona</div>
+{% for dm in d.datos_miembros %}
+<div class="resumen-persona">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h4 style="margin:0;">{{ dm.miembro.user.first_name|default:dm.miembro.user.username }}</h4>
+        {% if dm.fuentes %}
+        <button onclick="toggleEl('ajuste-{{ dm.miembro.user.id }}')" class="btn btn-secondary" style="font-size:0.7rem; padding:5px 10px;">🔧 Ajustar ingreso</button>
+        {% endif %}
+    </div>
+    {% if dm.fuentes %}
+    <div id="ajuste-{{ dm.miembro.user.id }}" style="display:none;">
+        <form method="post" action="{% url 'finanzas:ajustar_ingreso_mes' %}" class="ajuste-form">
+            {% csrf_token %}
+            <input type="hidden" name="mes" value="{{ d.mes }}">
+            <input type="hidden" name="anio" value="{{ d.anio }}">
+            <div style="flex:1; min-width:120px;">
+                <label class="lbl-sm">Fuente</label>
+                <select name="fuente_id" class="inp-sm">{% for fu in dm.fuentes %}<option value="{{ fu.id }}">{{ fu.nombre }}</option>{% endfor %}</select>
+            </div>
+            <div style="min-width:110px;">
+                <label class="lbl-sm">Neto real (€)</label>
+                <input type="number" name="importe_real" step="0.01" placeholder="Vacío = reset" class="inp-sm">
+            </div>
+            <div style="min-width:80px;">
+                <label class="lbl-sm">Nota</label>
+                <input type="text" name="nota" placeholder="Opcional" class="inp-sm">
+            </div>
+            <button type="submit" class="btn btn-primary" style="font-size:0.78rem; padding:8px 14px; align-self:flex-end;">OK</button>
+        </form>
+    </div>
+    {% endif %}
+    <div class="resumen-row"><span class="rl">Ingreso neto {{ d.mes_nombre }}</span><span style="color:#00ff88;">+€{{ dm.ingreso_base|floatformat:2 }}</span></div>
+    {% if dm.gastos_individuales > 0 %}<div class="resumen-row"><span class="rl">Gastos individuales</span><span style="color:#ff4d4d;">−€{{ dm.gastos_individuales|floatformat:2 }}</span></div>{% endif %}
+    {% for ap in dm.aportaciones_fondos %}{% if ap.importe_base > 0 %}
+    <div class="resumen-row"><span class="rl">{{ ap.regla.nombre }}{% if ap.fondo %} → {{ ap.fondo.nombre }}{% endif %}</span><span style="color:{{ ap.regla.color }};">−€{{ ap.importe_base|floatformat:2 }}</span></div>
+    {% endif %}{% endfor %}
+    <div class="resumen-info">ℹ️ Parte proporcional gastos hogar ({{ dm.proporcion }}%): €{{ dm.aportacion_hogar_informativa|floatformat:2 }}/mes</div>
+    <div class="resumen-row resumen-total"><span style="color:{% if dm.libre_base >= 0 %}#00ff88{% else %}#ff4d4d{% endif %};">Libre personal</span><span style="color:{% if dm.libre_base >= 0 %}#00ff88{% else %}#ff4d4d{% endif %}; font-size:1.05rem;">€{{ dm.libre_base|floatformat:2 }}</span></div>
+</div>
+{% endfor %}
+
+</div><!-- /panel -->
+
+<!-- ===== MODAL FONDO ===== -->
+<div id="modal-fondo" class="modal-overlay">
+    <div class="modal-box">
+        <h2 id="modal-fondo-titulo">🗂 Nuevo fondo</h2>
+        <form method="post" id="form-fondo" action="{% url 'finanzas:crear_fondo' %}">
+            {% csrf_token %}
+            <div class="fg"><label>Nombre</label><input type="text" name="nombre" id="fondo-nombre" required></div>
+            <div class="fg"><label>Cuenta bancaria (opcional)</label><input type="text" name="cuenta_asociada" id="fondo-cuenta"></div>
+            <div class="fg">
+                <label>Tipo</label>
+                <select name="tipo_fondo" id="fondo-tipo">
+                    <option value="comun">Fondo común del hogar</option>
+                    <option value="ahorro">Ahorro</option>
+                    <option value="inversion">Inversión</option>
+                </select>
+            </div>
+            <div class="fg">
+                <label>Color</label>
+                <div class="color-row" id="fondo-color-row">
+                    <button type="button" class="cdot active" style="background:#00ff88;" onclick="selC(this,'#00ff88','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#00d1ff;" onclick="selC(this,'#00d1ff','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#a259ff;" onclick="selC(this,'#a259ff','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#ff2d6b;" onclick="selC(this,'#ff2d6b','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#ffaa00;" onclick="selC(this,'#ffaa00','fondo')"></button>
+                </div>
+                <input type="hidden" name="color" id="color-fondo" value="#00ff88">
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="cerrar('modal-fondo')" class="btn btn-secondary">Cancelar</button>
+                <button type="submit" class="btn btn-primary" id="btn-fondo-submit">Crear fondo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ===== MODAL REGLA ===== -->
+<div id="modal-regla" class="modal-overlay">
+    <div class="modal-box">
+        <h2 id="modal-regla-titulo">⚙️ Nueva regla</h2>
+        <form method="post" id="form-regla" action="{% url 'finanzas:crear_regla' %}">
+            {% csrf_token %}
+            <div class="fg"><label>Nombre</label><input type="text" name="nombre" id="regla-nombre" required></div>
+            <div class="fg">
+                <label>Tipo</label>
+                <div style="display:flex; gap:8px; margin-top:4px;">
+                    <button type="button" id="btn-pct" class="btn btn-secondary active" onclick="setTipoR('porcentaje')" style="flex:1;">%</button>
+                    <button type="button" id="btn-fijo" class="btn btn-secondary" onclick="setTipoR('fijo')" style="flex:1;">€ fijo</button>
+                </div>
+                <input type="hidden" name="tipo_regla" id="tipo_regla_input" value="porcentaje">
+            </div>
+            <div id="campo-pct" class="fg"><label>Porcentaje (%)</label><input type="number" name="porcentaje" id="regla-pct" step="0.01" min="0" max="100" value="0"></div>
+            <div id="campo-fijo" class="fg" style="display:none;"><label>Importe (€/mes)</label><input type="number" name="importe_fijo" id="regla-imp" step="0.01" min="0" value="0"></div>
+            <div class="fg"><label>Fondo destino</label><select name="fondo_id" id="regla-fondo"><option value="">— Sin asignación —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
+            <div class="fg"><label>Aplicar a</label><select name="usuario_id" id="regla-usuario"><option value="">🏠 Hogar</option>{% for m in miembros %}<option value="{{ m.user.id }}">👤 {{ m.user.first_name|default:m.user.username }}</option>{% endfor %}</select></div>
+            <div class="fg">
+                <label>¿Cuándo aplica?</label>
+                <select name="solo_mes" id="regla-solo-mes">
+                    <option value="">Todos los meses</option>
+                    {% for num, nombre in meses %}<option value="{{ num }}">Solo {{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="fg">
+                <label>Color</label>
+                <div class="color-row" id="regla-color-row">
+                    <button type="button" class="cdot active" style="background:#00ff88;" onclick="selC(this,'#00ff88','regla')"></button>
+                    <button type="button" class="cdot" style="background:#00d1ff;" onclick="selC(this,'#00d1ff','regla')"></button>
+                    <button type="button" class="cdot" style="background:#a259ff;" onclick="selC(this,'#a259ff','regla')"></button>
+                    <button type="button" class="cdot" style="background:#ff2d6b;" onclick="selC(this,'#ff2d6b','regla')"></button>
+                    <button type="button" class="cdot" style="background:#ffaa00;" onclick="selC(this,'#ffaa00','regla')"></button>
+                </div>
+                <input type="hidden" name="color" id="color-regla" value="#00ff88">
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="cerrar('modal-regla')" class="btn btn-secondary">Cancelar</button>
+                <button type="submit" class="btn btn-primary" id="btn-regla-submit">Crear regla</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ===== MODAL SUBSOBRE ===== -->
+<div id="modal-subsobre" class="modal-overlay">
+    <div class="modal-box">
+        <h2>↪️ Distribución interna</h2>
+        <p style="font-size:0.8rem; color:var(--muted); margin-bottom:14px;">Desde: <strong id="ss-fondo-nombre"></strong></p>
+    
+        <form method="post" id="form-subsobre" action="">
+            {% csrf_token %}
+            <div class="fg"><label>Nombre</label><input type="text" name="nombre" required></div>
+            <div class="fg"><label>Tipo</label><select name="tipo"><option value="libre">Libre</option><option value="gasto_fijo">Gasto fijo</option><option value="gasto_variable">Gasto variable</option><option value="discrecional">Discrecional</option></select></div>
+            <div class="fg"><label>Importe (€/mes)</label><input type="number" name="importe_manual" step="0.01" min="0" value="0"></div>
+            <div class="fg"><label>Fondo destino (opcional)</label><select name="fondo_destino_id"><option value="">— Ninguno —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
+            <div class="fg">
+                <label>¿Cuándo aplica?</label>
+                <select name="solo_mes">
+                    <option value="">Todos los meses</option>
+                    {% for num, nombre in meses %}<option value="{{ num }}">Solo {{ nombre }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="modal-actions">
+                <button type="button" onclick="cerrar('modal-subsobre')" class="btn btn-secondary">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Guardar</button>
+            </div>
+        </form>
+    
+    
+    
+    
+    
+    </div>
+</div>
+
+<!-- ===== MODAL ASIGNAR GASTOS ===== -->
+<div id="modal-gastos" class="modal-overlay">
+    <div class="modal-box">
+        <h2>📋 Asignar gastos del hogar</h2>
+        <p style="font-size:0.8rem; color:var(--muted); margin-bottom:14px;">Fondo: <strong id="gastos-fondo-nombre"></strong></p>
+        <form method="post" id="form-gastos" action="">
+            {% csrf_token %}
+            {% for g in gastos_hogar %}
+            <label class="gasto-check" data-fondo="{{ g.fondo_asignado_id|default:'' }}">
+                <input type="checkbox" name="partida_ids" value="{{ g.id }}">
+                <span>{{ g.nombre }} <span style="color:var(--muted); font-size:0.75rem;">· {{ g.categoria.nombre }} · €{{ g.importe_mensual|floatformat:2 }}/mes</span></span>
+            </label>
+            {% empty %}
+            <p class="empty-msg">No hay gastos del hogar declarados.</p>
+            {% endfor %}
+            <div class="modal-actions">
+                <button type="button" onclick="cerrar('modal-gastos')" class="btn btn-secondary">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Guardar asignación</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+
+<!-- ===== ESTILOS ===== -->
+<style>
+/* --- Controles --- */
+.sel-sm { background:#1a1a1a; color:var(--text-color); border:1px solid #333; border-radius:8px; padding:8px 12px; font-size:0.85rem; }
+.lbl-sm { font-size:0.7rem; color:var(--muted); display:block; margin-bottom:3px; }
+.inp-sm { width:100%; padding:8px; background:#111; border:1px solid #333; border-radius:8px; color:var(--text-color); font-size:0.82rem; box-sizing:border-box; }
+.empty-msg { color:var(--muted); font-style:italic; font-size:0.85rem; }
+
+/* --- KPIs --- */
+.kpi-bar { display:flex; gap:10px; flex-wrap:wrap; }
+.kpi-item { background:#1a1a1a; border-radius:12px; padding:12px 16px; flex:1; min-width:90px; }
+.kpi-label { font-size:0.68rem; color:var(--muted); margin-bottom:3px; }
+.kpi-valor { font-size:1.05rem; font-weight:700; }
+.semaforo-verde { color:#00ff88; }
+.semaforo-amarillo { color:#ffee00; }
+.semaforo-naranja { color:#ff8800; }
+.semaforo-rojo { color:#ff4d4d; }
+
+/* --- Barra distribución --- */
+.dist-bar-wrap { margin:18px 0 24px; }
+.dist-bar {
+    display:flex; height:20px; border-radius:10px; overflow:hidden;
+    background:#111; border:1px solid #222;
+}
+
+.dist-seg { 
+    transition: width 0.4s ease; 
+    position: relative; 
+    display: flex; 
+    align-items: center; 
+    justify-content: center; 
+    font-size: 0.62rem; 
+    font-weight: 700; 
+    color: #fff; 
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+
+.seg-gastos   { background:linear-gradient(135deg, #ff4d4d, #cc3333); }
+.seg-ahorro   { background:linear-gradient(135deg, #00d1ff, #0099bb); }
+.seg-inversion{ background:linear-gradient(135deg, #a259ff, #7733cc); }
+.seg-libre    { background:linear-gradient(135deg, #ffaa00, #cc8800); }
+.dist-legend {
+    display:flex; gap:16px; flex-wrap:wrap; margin-top:8px;
+    font-size:0.75rem; color:var(--muted);
+}
+.dist-legend-item { display:flex; align-items:center; gap:5px; }
+.dist-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+/* --- Avisos --- */
+.aviso-box { border-radius:12px; padding:12px 16px; margin-bottom:8px; font-size:0.82rem; }
+.aviso-ajuste { background:rgba(255,170,0,0.07); border:1px solid #ffaa0033; }
+.aviso-extra  { background:rgba(0,209,255,0.07); border:1px solid #00d1ff33; }
+.aviso-titulo { font-weight:600; color:#ffaa00; }
+
+/* --- Secciones --- */
+.section-title { font-size:0.78rem; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:20px 0 10px; }
+
+/* --- Regla/Fondo pills --- */
+.regla-pill { background:#1a1a1a; border-left:3px solid; border-radius:12px; padding:12px 16px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.fondo-pill { display:block; padding:14px 16px; }
+.regla-pill-nombre { font-size:0.9rem; font-weight:600; color:var(--text-color); }
+.regla-pill-sub { font-size:0.72rem; color:var(--muted); margin-top:3px; }
+
+.tag-tipo { font-size:0.62rem; padding:2px 8px; border-radius:6px; font-weight:600; display:inline-block; }
+.tag-comun     { background:rgba(0,255,136,0.12); color:#00ff88; }
+.tag-ahorro    { background:rgba(0,209,255,0.12); color:#00d1ff; }
+.tag-inversion { background:rgba(162,89,255,0.12); color:#a259ff; }
+
+/* --- Fondo detalles --- */
+.fondo-gastos-box { margin-top:10px; padding:8px 12px; background:rgba(255,77,77,0.06); border:1px solid #ff4d4d22; border-radius:8px; font-size:0.78rem; }
+.subsobre-row { margin-top:10px; padding:8px 12px; background:rgba(255,255,255,0.04); border-radius:8px; display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; }
+
+/* --- Transferencias --- */
+.transfer-card { background:#1a1a1a; border-radius:14px; padding:14px 16px; border-left:4px solid; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.transfer-sub { font-size:0.72rem; color:var(--muted); }
+
+/* --- Resumen persona --- */
+.resumen-persona { background:#1a1a1a; border:1px solid #2a2a2a; border-radius:14px; padding:18px; margin-bottom:12px; }
+.resumen-persona h4 { color:var(--primary-color); font-size:0.95rem; }
+.resumen-row { display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid #222; font-size:0.85rem; }
+.resumen-total { border-bottom:none; font-weight:700; padding-top:10px; }
+.resumen-row .rl { color:var(--muted); }
+.resumen-info { font-size:0.75rem; color:#ffaa00; padding:6px 10px; background:rgba(255,170,0,0.08); border-radius:8px; margin:8px 0; border-left:2px solid #ffaa00; }
+.ajuste-form { display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; padding:10px 12px; background:rgba(255,170,0,0.06); border:1px solid #ffaa0022; border-radius:10px; margin-bottom:12px; }
+
+/* --- Botones inline --- */
+.r-btn { background:transparent; border:1px solid #333; color:var(--muted); border-radius:8px; padding:6px 10px; cursor:pointer; font-size:0.8rem; transition:all .2s; }
+.r-btn:hover { border-color:var(--primary-color); color:var(--primary-color); }
+
+/* --- Color dots --- */
+.color-row { display:flex; gap:10px; margin-top:6px; }
+.cdot { width:32px; height:32px; border-radius:50%; border:3px solid transparent; cursor:pointer; transition:all .2s; }
+.cdot:hover { transform:scale(1.15); }
+.cdot.active { border-color:#fff; box-shadow:0 0 12px currentColor; }
+
+/* --- Gastos checkbox --- */
+.gasto-check { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #222; font-size:0.85rem; color:var(--text-color); cursor:pointer; }
+.gasto-check input { width:18px; height:18px; accent-color:#00ff88; }
+
+/* --- Modales --- */
+.modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.75); z-index:2000; justify-content:center; align-items:center; backdrop-filter:blur(4px); }
+.modal-box { background:#1a1a1a; border:1px solid var(--primary-color); border-radius:18px; padding:28px; box-shadow:0 0 40px var(--glow); max-width:460px; width:92%; max-height:90vh; overflow-y:auto; }
+.modal-box h2 { color:var(--primary-color); margin-top:0; font-size:1.05rem; }
+.modal-box .fg { margin-bottom:14px; }
+.modal-box label { display:block; font-size:0.8rem; color:var(--muted); margin-bottom:5px; }
+.modal-box select, .modal-box input[type="text"], .modal-box input[type="number"] { width:100%; padding:12px 14px; background:#111; border:1px solid #333; border-radius:10px; color:var(--text-color); font-size:0.88rem; box-sizing:border-box; }
+.modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+.btn.active { border-color:var(--primary-color); color:var(--primary-color); }
+
+/* --- Toasts --- */
+.msg-toast { background:#1e2a1e; border:1px solid #00ff88; color:#00ff88; border-radius:10px; padding:10px 16px; margin-bottom:12px; font-size:0.85rem; }
+</style>
+
+<!-- ===== JAVASCRIPT ===== -->
+<script>
+function cerrar(id){ document.getElementById(id).style.display='none'; }
+function toggleEl(id){ var e=document.getElementById(id); e.style.display=e.style.display==='none'?'block':'none'; }
+
+/* --- Color selector --- */
+function selC(btn,color,target){
+    btn.parentElement.querySelectorAll('.cdot').forEach(function(d){d.classList.remove('active');});
+    btn.classList.add('active');
+    document.getElementById('color-'+target).value=color;
+}
+function selCByVal(target,color){
+    var row=document.getElementById(target+'-color-row');
+    if(!row) return;
+    var dots=row.querySelectorAll('.cdot'), found=false;
+    dots.forEach(function(d){
+        d.classList.remove('active');
+        if(d.style.backgroundColor===color || d.style.background===color){ d.classList.add('active'); found=true; }
+    });
+    /* Si el color no coincide con ningun dot, intenta por hex */
+    if(!found){
+        dots.forEach(function(d){
+            var s=d.getAttribute('style')||'';
+            if(s.indexOf(color)!==-1){ d.classList.add('active'); found=true; }
+        });
+    }
+    if(!found && dots.length) dots[0].classList.add('active');
+    document.getElementById('color-'+target).value=color;
+}
+
+/* --- Fondo --- */
+function abrirModalFondo(){
+    document.getElementById('modal-fondo-titulo').textContent='🗂 Nuevo fondo';
+    document.getElementById('btn-fondo-submit').textContent='Crear fondo';
+    document.getElementById('form-fondo').action="{% url 'finanzas:crear_fondo' %}";
+    document.getElementById('fondo-nombre').value='';
+    document.getElementById('fondo-cuenta').value='';
+    document.getElementById('fondo-tipo').value='comun';
+    selCByVal('fondo','#00ff88');
+    document.getElementById('modal-fondo').style.display='flex';
+}
+function editarFondo(id,nombre,tipo,color,cuenta){
+    document.getElementById('modal-fondo-titulo').textContent='✏️ Editar fondo';
+    document.getElementById('btn-fondo-submit').textContent='Guardar';
+    document.getElementById('form-fondo').action='/finanzas/distribucion/fondo/'+id+'/editar/';
+    document.getElementById('fondo-nombre').value=nombre;
+    document.getElementById('fondo-cuenta').value=cuenta;
+    document.getElementById('fondo-tipo').value=tipo;
+    selCByVal('fondo',color);
+    document.getElementById('modal-fondo').style.display='flex';
+}
+
+/* --- Regla --- */
+function setTipoR(t){
+    document.getElementById('tipo_regla_input').value=t;
+    document.getElementById('campo-pct').style.display=t==='porcentaje'?'block':'none';
+    document.getElementById('campo-fijo').style.display=t==='fijo'?'block':'none';
+    document.getElementById('btn-pct').classList.toggle('active',t==='porcentaje');
+    document.getElementById('btn-fijo').classList.toggle('active',t==='fijo');
+}
+function abrirModalRegla(){
+    document.getElementById('modal-regla-titulo').textContent='⚙️ Nueva regla';
+    document.getElementById('btn-regla-submit').textContent='Crear regla';
+    document.getElementById('form-regla').action="{% url 'finanzas:crear_regla' %}";
+    document.getElementById('regla-nombre').value='';
+    document.getElementById('regla-pct').value='0';
+    document.getElementById('regla-imp').value='0';
+    document.getElementById('regla-fondo').value='';
+    document.getElementById('regla-usuario').value='';
+    document.getElementById('regla-solo-mes').value='';
+    setTipoR('porcentaje');
+    selCByVal('regla','#00ff88');
+    document.getElementById('modal-regla').style.display='flex';
+}
+function editarRegla(id,nombre,tipo,pct,fijo,fondoId,userId,color,soloMes){
+    document.getElementById('modal-regla-titulo').textContent='✏️ Editar regla';
+    document.getElementById('btn-regla-submit').textContent='Guardar';
+    document.getElementById('form-regla').action='/finanzas/distribucion/regla/'+id+'/editar/';
+    document.getElementById('regla-nombre').value=nombre;
+    document.getElementById('regla-pct').value=pct;
+    document.getElementById('regla-imp').value=fijo;
+    document.getElementById('regla-fondo').value=fondoId;
+    document.getElementById('regla-usuario').value=userId;
+    document.getElementById('regla-solo-mes').value=soloMes||'';
+    setTipoR(tipo);
+    selCByVal('regla',color);
+    document.getElementById('modal-regla').style.display='flex';
+}
+
+/* --- Subsobre --- */
+function abrirModalSubsobre(id,nombre){
+    document.getElementById('ss-fondo-nombre').textContent=nombre;
+    document.getElementById('form-subsobre').action='/finanzas/distribucion/fondo/'+id+'/subsobre/crear/';
+    document.getElementById('modal-subsobre').style.display='flex';
+}
+
+/* --- Asignar gastos --- */
+function abrirAsignarGastos(fondoId,fondoNombre){
+    document.getElementById('gastos-fondo-nombre').textContent=fondoNombre;
+    document.getElementById('form-gastos').action='/finanzas/distribucion/fondo/'+fondoId+'/gastos/';
+    document.querySelectorAll('#modal-gastos .gasto-check').forEach(function(label){
+        var cb=label.querySelector('input');
+        var asignado=label.getAttribute('data-fondo');
+        cb.checked=(asignado===String(fondoId));
+    });
+    document.getElementById('modal-gastos').style.display='flex';
+}
+
+/* --- Auto-dismiss toasts --- */
+document.addEventListener('DOMContentLoaded',function(){
+    document.querySelectorAll('.msg-toast').forEach(function(el){ setTimeout(function(){el.remove();},4000); });
+});
+</script>
+{% endblock %}
