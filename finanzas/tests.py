@@ -1457,6 +1457,73 @@ class CalculoHipotecaTests(TestCase):
         self.assertAlmostEqual(c['mantenimiento'], 250.0, places=2)
 
 
+class FinanciarGastosCompraTests(SimpleTestCase):
+    """El banco puede meter los gastos de compra en la hipoteca: pides más y
+    pones menos. Se prueba el mismo JS que usa el simulador."""
+
+    def correr(self, codigo):
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+        from unittest import SkipTest
+        if not shutil.which('node'):
+            raise SkipTest('node no está instalado')
+        motor = Path(__file__).resolve().parent.parent / 'static' / 'js' / 'hipoteca.js'
+        script = f"require({json.dumps(str(motor))}); const H = globalThis.Hipoteca;\n{codigo}"
+        salida = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(salida.returncode, 0, salida.stderr)
+        return json.loads(salida.stdout)
+
+    def test_sin_financiar_los_gastos_salen_de_tu_bolsillo(self):
+        r = self.correr("console.log(JSON.stringify(H.reparto(300000, 20, 30000, false)));")
+        self.assertAlmostEqual(r['hipoteca'], 240000)
+        self.assertAlmostEqual(r['bolsillo'], 90000)
+
+    def test_financiando_los_gastos_entran_en_la_hipoteca(self):
+        r = self.correr("console.log(JSON.stringify(H.reparto(300000, 20, 30000, true)));")
+        self.assertAlmostEqual(r['hipoteca'], 270000)
+        self.assertAlmostEqual(r['bolsillo'], 60000)
+        self.assertAlmostEqual(r['gastosFinanciados'], 30000)
+
+    TECHO = """
+        const D = {iva_obra_nueva: 10, notaria_pct: 0.3, notaria_min: 600, notaria_max: 1500,
+                   registro_pct: 0.2, registro_min: 400, registro_max: 1000, gestoria: 400, tasacion: 400};
+        const ccaa = {itp: 10, itp_joven: null, ajd: 1.5};
+        const cfg = {modalidad: 'fijo', tipoFijo: 3};
+        const techo = function (capital, cuota, fin) {
+            const p = H.precioMaximo(capital, cuota, cfg, 30, 10, ccaa, false, false, D, fin);
+            const g = H.gastosCompra(p, ccaa, false, false, D).total;
+            return {precio: p, hip: fin ? p + g - capital : p - Math.max(0, capital - g)};
+        };"""
+
+    def test_con_poco_capital_financiar_los_gastos_sube_el_techo(self):
+        r = self.correr(self.TECHO + """
+            console.log(JSON.stringify({sin: techo(50000, 3000, false), con: techo(50000, 3000, true),
+                                        hipMax: H.capitalMaximo(3000, 3, 30)}));""")
+        self.assertGreater(r['con']['precio'], r['sin']['precio'])
+        self.assertLessEqual(r['con']['hip'], r['hipMax'] + 5)
+
+    def test_si_manda_la_cuota_financiar_los_gastos_no_cambia_el_techo(self):
+        """Si el límite es la cuota pones todo tu capital igualmente: la
+        hipoteca es precio + gastos − capital en los dos casos."""
+        r = self.correr(self.TECHO + """
+            console.log(JSON.stringify({sin: techo(60000, 800, false), con: techo(60000, 800, true),
+                                        hipMax: H.capitalMaximo(800, 3, 30)}));""")
+        self.assertAlmostEqual(r['con']['precio'], r['sin']['precio'], delta=2)
+        self.assertAlmostEqual(r['con']['hip'], r['hipMax'], delta=5)
+
+    def test_el_techo_no_oscila_con_entrada_baja(self):
+        """Antes la iteración saltaba entre 0 y un precio sin gastos."""
+        r = self.correr(self.TECHO + """
+            const t = techo(50000, 3000, false);
+            const g = H.gastosCompra(t.precio, ccaa, false, false, D).total;
+            console.log(JSON.stringify({t: t, g: g}));""")
+        # El capital tiene que cubrir la entrada del 10 % más los gastos.
+        self.assertLessEqual(r['t']['precio'] * 0.10 + r['g'], 50000 + 1)
+        self.assertGreater(r['t']['precio'] * 0.10 + r['g'], 49000)
+
+
 class SimuladorViviendaContextoTests(TestCase):
     """El simulador tiene que llegar con lo que la app ya sabe del hogar."""
 

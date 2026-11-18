@@ -133,6 +133,26 @@ function gastosCompra(precio, ccaa, obraNueva, joven, D) {
     };
 }
 
+/* Cuánto pides y cuánto pones, según quién pague los gastos de compra.
+ *
+ *   · Sin financiar: hipoteca = precio − entrada, y de tu bolsillo salen la
+ *     entrada MÁS los gastos.
+ *   · Financiando los gastos (lo que ofrecen muchos bancos): el préstamo los
+ *     incluye, hipoteca = precio − entrada + gastos, y tú solo pones la entrada.
+ *     Pagas menos hoy y más cada mes, y el préstamo sube sobre el precio. */
+function reparto(precio, entradaPct, gastosTotal, financiaGastos) {
+    const entrada = Math.max(0, precio * entradaPct / 100);
+    const gastos = Math.max(0, gastosTotal || 0);
+    const hipoteca = Math.max(0, precio - entrada + (financiaGastos ? gastos : 0));
+    return {
+        entrada: entrada,
+        hipoteca: hipoteca,
+        gastosFinanciados: financiaGastos ? gastos : 0,
+        gastosDeTuBolsillo: financiaGastos ? 0 : gastos,
+        bolsillo: entrada + (financiaGastos ? 0 : gastos),
+    };
+}
+
 // ── Coste de tener la vivienda ──────────────────────────────────────────────
 
 function costeRecurrente(valor, p) {
@@ -151,23 +171,30 @@ function costeRecurrente(valor, p) {
 /* Precio máximo alcanzable con un capital y una cuota tope.
  *
  * La cuota tope manda sobre el capital que se puede pedir; el capital propio
- * tiene que cubrir la entrada mínima MÁS los gastos de compra. Se resuelve
- * iterando porque los gastos dependen del precio (y el impuesto es un % de él). */
-function precioMaximo(capitalDisponible, cuotaTope, cfg, años, entradaMinPct, ccaa, obraNueva, joven, D) {
+ * tiene que cubrir la entrada mínima MÁS los gastos de compra (o solo la
+ * entrada, si `financiaGastos`: entonces los gastos van a la hipoteca). Se resuelve
+ * por bisección porque los gastos dependen del precio (y el impuesto es un % de él). */
+function precioMaximo(capitalDisponible, cuotaTope, cfg, años, entradaMinPct, ccaa, obraNueva, joven, D, financiaGastos) {
     const hipMax = capitalMaximo(cuotaTope, tipoEnAño(cfg, 0), años);
-    let precio = capitalDisponible + hipMax;
-    for (let i = 0; i < 40; i++) {
-        const g = gastosCompra(precio, ccaa, obraNueva, joven, D);
-        // Con gastos g, el capital que queda para la entrada es este:
-        const paraEntrada = Math.max(0, capitalDisponible - g.total);
-        // Precio que sale de juntar entrada + hipoteca, respetando la entrada mínima
-        const porCapital = paraEntrada + hipMax;
-        const porEntrada = entradaMinPct > 0 ? paraEntrada / (entradaMinPct / 100) : porCapital;
-        const nuevo = Math.max(0, Math.min(porCapital, porEntrada));
-        if (Math.abs(nuevo - precio) < 1) { precio = nuevo; break; }
-        precio = nuevo;
+    // Para llegar lo más alto posible pones de entrada todo tu capital (menos
+    // los gastos, si no los financia el banco). En los dos casos la hipoteca
+    // acaba siendo precio + gastos − capital; lo que cambia es si te queda
+    // capital para la entrada mínima.
+    const cabe = function (precio) {
+        const g = gastosCompra(precio, ccaa, obraNueva, joven, D).total;
+        const hipoteca = precio + g - capitalDisponible;
+        const paraEntrada = capitalDisponible - (financiaGastos ? 0 : g);
+        return hipoteca <= hipMax && paraEntrada >= precio * entradaMinPct / 100;
+    };
+    // Las dos condiciones empeoran al subir el precio: bisección.
+    let lo = 0, hi = Math.max(1, capitalDisponible + hipMax);
+    if (!cabe(lo)) return 0;
+    if (cabe(hi)) return hi;
+    for (let i = 0; i < 60 && hi - lo > 0.5; i++) {
+        const mid = (lo + hi) / 2;
+        if (cabe(mid)) lo = mid; else hi = mid;
     }
-    return Math.max(0, precio);
+    return lo;
 }
 
 // ── Comprar vs alquilar ─────────────────────────────────────────────────────
@@ -236,6 +263,7 @@ global.Hipoteca = {
     totalIntereses: totalIntereses,
     cuotaMaxima: cuotaMaxima,
     gastosCompra: gastosCompra,
+    reparto: reparto,
     costeRecurrente: costeRecurrente,
     precioMaximo: precioMaximo,
     compararComprarAlquilar: compararComprarAlquilar,

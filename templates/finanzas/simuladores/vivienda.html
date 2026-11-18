@@ -86,12 +86,14 @@
             <div class="hip-cifra"><span class="hip-lbl">Precio</span><b id="hb-precio">—</b></div>
             <span class="hip-op">−</span>
             <div class="hip-cifra"><span class="hip-lbl">Entrada · pones tú</span><b id="hb-entrada">—</b><small id="hb-entrada-pct"></small></div>
+            <span class="hip-op" id="hb-op-gastos" hidden>+</span>
+            <div class="hip-cifra" id="hb-gastos-fin" hidden><span class="hip-lbl">Gastos · los financia el banco</span><b id="hb-gastos">—</b></div>
             <span class="hip-op">=</span>
             <div class="hip-cifra hip-principal"><span class="hip-lbl">Hipoteca que pides</span><b id="hb-hipoteca">—</b><small id="hb-hipoteca-pct"></small></div>
         </div>
         <div class="hip-extra">
             <div class="hip-cifra"><span class="hip-lbl">Cuota</span><b id="hb-cuota">—</b><small id="hb-cuota-sub"></small></div>
-            <div class="hip-cifra"><span class="hip-lbl">De tu bolsillo</span><b id="hb-bolsillo">—</b><small>entrada + gastos</small></div>
+            <div class="hip-cifra"><span class="hip-lbl">De tu bolsillo</span><b id="hb-bolsillo">—</b><small id="hb-bolsillo-sub">entrada + gastos</small></div>
         </div>
         <div class="hip-proporcion" aria-hidden="true">
             <i class="entrada" id="hb-bar-entrada"></i><i class="hipoteca" id="hb-bar-hipoteca"></i><i class="gastos" id="hb-bar-gastos"></i>
@@ -161,6 +163,11 @@
                     <input type="range" id="sl-entrada" min="0" max="60" step="1" value="20">
                     <p class="hint" id="hint-entrada"></p>
                 </div>
+                <label class="check-fila">
+                    <input type="checkbox" id="in-financia-gastos">
+                    <span>El banco financia los gastos de compra</span>
+                </label>
+                <p class="hint" id="hint-financia" style="margin-bottom:16px;"></p>
                 <div class="ctrl">
                     <div class="ctrl-head"><span class="ctrl-lbl">Plazo</span><span class="ctrl-val" id="lbl-plazo">—</span></div>
                     <input type="range" id="sl-plazo" min="5" max="35" step="1" value="25">
@@ -377,6 +384,7 @@
 .hip-lbl { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; white-space: nowrap; }
 .hip-cifra b { font-size: 1.15rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hip-cifra small { font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+.hip-cuenta [hidden] { display: none; }
 .hip-op { font-size: 1.3rem; color: var(--muted); font-weight: 300; }
 .hip-principal { padding: 4px 14px; border-radius: 12px; background: color-mix(in srgb, var(--info) 12%, transparent); border: 1px solid color-mix(in srgb, var(--info) 35%, transparent); }
 .hip-principal b { font-size: 1.55rem; color: var(--info); }
@@ -386,6 +394,7 @@
 .hip-proporcion .entrada, .hip-reparto .entrada { background: var(--success); }
 .hip-proporcion .hipoteca, .hip-reparto .hipoteca { background: var(--info); }
 .hip-proporcion .gastos, .hip-reparto .gastos { background: repeating-linear-gradient(135deg, var(--warning) 0 3px, color-mix(in srgb, var(--warning) 35%, transparent) 3px 6px); }
+.hip-proporcion .gastos.financiado, .hip-reparto .gastos.financiado { background: repeating-linear-gradient(135deg, var(--info) 0 3px, color-mix(in srgb, var(--info) 35%, transparent) 3px 6px); }
 .hip-card .hip-grande { font-size: 2.3rem; font-weight: 800; color: var(--info); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .hip-frase { font-size: 0.86rem; color: var(--muted); margin-top: 6px; line-height: 1.5; }
 .hip-frase strong { color: var(--text-color); font-variant-numeric: tabular-nums; }
@@ -768,6 +777,7 @@ function actualizar() {
     const ccaa     = ccaaActual();
     const obraNueva = $('in-obra').value === '1';
     const joven    = $('in-joven').checked;
+    const financiaGastos = $('in-financia-gastos').checked;
 
     pintarRecurrentes(precio);
 
@@ -788,9 +798,13 @@ function actualizar() {
 
     // ── El precio elegido ──
     const g = H.gastosCompra(precio, ccaa, obraNueva, joven, DEF);
-    const entrada = precio * entradaMin / 100;
-    const hipoteca = Math.max(0, precio - entrada);
-    const necesario = entrada + g.total;
+    // Si el banco financia los gastos, entran en la hipoteca y salen de lo que
+    // pones tú: cambia lo que pides, la cuota, el ratio y el capital necesario.
+    const rp = H.reparto(precio, entradaMin, g.total, financiaGastos);
+    const entrada = rp.entrada;
+    const hipoteca = rp.hipoteca;
+    const necesario = rp.bolsillo;
+    const queCubre = financiaGastos ? 'la entrada' : 'la entrada y los gastos';
     const cuotaHoy = H.cuotaMensual(hipoteca, H.tipoEnAño(cfg, 0), plazo);
     // Para juzgar si te la puedes permitir NO vale la cuota de hoy: en variable
     // y mixto la de partida es la más baja del préstamo. Se usa la peor cuota
@@ -806,7 +820,9 @@ function actualizar() {
               plazo: plazo, cuotaHoy: cuotaHoy, cuotaPeor: cuotaPeor,
               capitalDisponible: capitalDisponible, necesario: necesario, falta: falta,
               otras: otras, ccaa: ccaa, obraNueva: obraNueva, joven: joven,
-              entradaMin: entradaMin, cuotaTope: cuotaTope};
+              entradaMin: entradaMin, cuotaTope: cuotaTope,
+              financiaGastos: financiaGastos, gastosFinanciados: rp.gastosFinanciados,
+              bolsillo: rp.bolsillo};
 
     render_hipoteca();
 
@@ -827,7 +843,8 @@ function actualizar() {
     $('r-ratio').style.color = ratio <= 35 ? 'var(--success)' : (ratio <= 40 ? 'var(--warning)' : 'var(--danger)');
     $('r-entrada').textContent = fmt(entrada);
     $('r-gastos').textContent = fmt(g.total);
-    $('r-gastos-sub').textContent = g.totalPct.toFixed(1) + '% · ' + g.impuestoNombre;
+    $('r-gastos-sub').textContent = g.totalPct.toFixed(1) + '% · ' + g.impuestoNombre +
+        (financiaGastos ? ' · dentro de la hipoteca' : '');
     $('r-necesario').textContent = fmt(necesario);
     $('r-disponible').textContent = fmt(capitalDisponible);
     $('r-disponible-sub').textContent = 'toda tu liquidez, sin reservar nada';
@@ -846,7 +863,7 @@ function actualizar() {
             : (sobra >= 0
                 ? 'A este precio te quedarían ' + fmt(sobra) + ' después de comprar: ' +
                   fmt(colchonRecomendado - sobra) + ' por debajo de ese colchón.'
-                : 'A este precio ni siquiera cubres la entrada y los gastos.'));
+                : 'A este precio ni siquiera cubres ' + queCubre + '.'));
 
     $('tabla-gastos').innerHTML = tablaHTML([
         {k: g.impuestoNombre, v: fmt(g.impuestos)},
@@ -870,7 +887,7 @@ function actualizar() {
         sub = 'Faltan ' + fmt(falta) + ' de capital y el ratio se va al ' + pct(ratio) + ' (la banca corta en el 35 %).';
     } else if (!capitalOk) {
         clase = 'rojo'; titulo = 'La cuota sí, el capital no';
-        sub = 'Faltan ' + fmt(falta) + ' para la entrada y los gastos.';
+        sub = 'Faltan ' + fmt(falta) + ' para ' + queCubre + '.';
     } else {
         clase = ratio <= 40 ? 'ambar' : 'rojo';
         titulo = ratio <= 40 ? 'Justo: por encima de lo que suele conceder la banca' : 'No: la cuota se come tus ingresos';
@@ -892,15 +909,18 @@ function actualizar() {
     }
 
     // ── Tu techo ──
-    const precioMax = H.precioMaximo(capitalDisponible, cuotaTope, cfg, plazo, entradaMin, ccaa, obraNueva, joven, DEF);
+    const precioMax = H.precioMaximo(capitalDisponible, cuotaTope, cfg, plazo, entradaMin, ccaa, obraNueva, joven, DEF, financiaGastos);
     const gMax = H.gastosCompra(precioMax, ccaa, obraNueva, joven, DEF);
-    const hipMax = Math.max(0, precioMax - Math.max(0, capitalDisponible - gMax.total));
+    const hipMax = financiaGastos
+        ? Math.max(0, precioMax + gMax.total - capitalDisponible)
+        : Math.max(0, precioMax - Math.max(0, capitalDisponible - gMax.total));
     $('r-max-precio').textContent = fmt(precioMax);
     $('r-max-hipoteca').textContent = fmt(hipMax);
     $('r-max-resumen').textContent = fmt(precioMax) + ' de precio · ' + fmt(hipMax) + ' de hipoteca';
     $('r-max-sub').textContent = 'Con ' + fmt(capitalDisponible) + ' de capital y una cuota tope de ' +
         fmt(cuotaTope) + '/mes (' + maxPct + '% de ' + (baseMode === 'ingresos' ? 'tus ingresos netos' : 'tu libre mensual') +
-        (ESTADO.otras > 0 ? ', menos ' + fmt(ESTADO.otras) + ' de otras cuotas' : '') + '), poniendo de entrada todo tu capital menos los gastos de compra.';
+        (ESTADO.otras > 0 ? ', menos ' + fmt(ESTADO.otras) + ' de otras cuotas' : '') + '), poniendo de entrada todo tu capital' +
+        (financiaGastos ? ' y metiendo los gastos de compra en la hipoteca.' : ' menos los gastos de compra.');
 
     guardarEstado();
 
@@ -917,7 +937,8 @@ function actualizar() {
 function render_hipoteca() {
     const E = ESTADO;
     const pctHip = E.precio > 0 ? E.hipoteca / E.precio * 100 : 0;
-    const bolsillo = E.entrada + E.gastos.total;
+    const bolsillo = E.bolsillo;
+    const fin = E.financiaGastos;
     const total = E.precio + E.gastos.total;
     const ancho = function (v) { return (total > 0 ? v / total * 100 : 0) + '%'; };
 
@@ -930,29 +951,54 @@ function render_hipoteca() {
     $('hb-cuota').textContent = fmt(E.cuotaHoy) + '/mes';
     $('hb-cuota-sub').textContent = modalidad === 'fijo' ? 'fija' : 'hoy; hasta ' + fmt(E.cuotaPeor);
     $('hb-bolsillo').textContent = fmt(bolsillo);
+    $('hb-bolsillo-sub').textContent = fin ? 'solo la entrada' : 'entrada + gastos';
+    $('hb-op-gastos').hidden = !fin;
+    $('hb-gastos-fin').hidden = !fin;
+    $('hb-gastos').textContent = fmt(E.gastosFinanciados);
+    // La barra separa siempre el precio de los gastos: si los financia el
+    // banco, ese trozo se pinta con su color en vez de con el tuyo.
+    const hipSobrePrecio = E.hipoteca - E.gastosFinanciados;
     $('hb-bar-entrada').style.width = ancho(E.entrada);
-    $('hb-bar-hipoteca').style.width = ancho(E.hipoteca);
+    $('hb-bar-hipoteca').style.width = ancho(hipSobrePrecio);
     $('hb-bar-gastos').style.width = ancho(E.gastos.total);
+    $('hb-bar-gastos').classList.toggle('financiado', fin);
 
     // Junto al slider de la entrada
     $('lbl-entrada').textContent = E.entradaMin + '% · ' + fmt(E.entrada);
     $('hint-entrada').innerHTML = 'Pides al banco <strong>' + fmt(E.hipoteca) + '</strong> (el ' + pct(pctHip) +
-        ' del precio). Los gastos de compra (' + fmt(E.gastos.total) + ') no se financian: van aparte, de tu bolsillo.';
+        ' del precio). ' + (fin
+            ? 'Incluye los ' + fmt(E.gastos.total) + ' de gastos de compra: de tu bolsillo solo sale la entrada.'
+            : 'Los gastos de compra (' + fmt(E.gastos.total) + ') no se financian: van aparte, de tu bolsillo.');
+    const sinFin = H.reparto(E.precio, E.entradaMin, E.gastos.total, false);
+    const conFin = H.reparto(E.precio, E.entradaMin, E.gastos.total, true);
+    const tipo0 = H.tipoEnAño(E.cfg, 0);
+    const difCuota = H.cuotaMensual(conFin.hipoteca, tipo0, E.plazo) - H.cuotaMensual(sinFin.hipoteca, tipo0, E.plazo);
+    const difInt = (conFin.hipoteca > 0 ? H.totalIntereses(conFin.hipoteca, E.cfg, E.plazo) : 0) -
+                   (sinFin.hipoteca > 0 ? H.totalIntereses(sinFin.hipoteca, E.cfg, E.plazo) : 0);
+    $('hint-financia').innerHTML = (fin
+        ? 'Los gastos van dentro del préstamo: pones ' + fmt(E.gastos.total) + ' menos hoy, '
+        : 'Si los financia, pondrías ' + fmt(E.gastos.total) + ' menos hoy, ') +
+        'a cambio de <strong>' + fmt(difCuota) + '/mes más</strong> de cuota y ' + fmt(difInt) +
+        ' más de intereses. No todos los bancos lo ofrecen y deja el préstamo por encima de lo que suelen financiar.';
 
     // Tarjeta
     const intereses = E.hipoteca > 0 ? H.totalIntereses(E.hipoteca, E.cfg, E.plazo) : 0;
     $('hc-hipoteca').textContent = fmt(E.hipoteca);
     $('hc-frase').innerHTML = '<strong>' + fmt(E.precio) + '</strong> de precio − <strong>' + fmt(E.entrada) +
-        '</strong> de entrada = <strong>' + fmt(E.hipoteca) + '</strong> que te presta el banco, el ' + pct(pctHip) +
+        '</strong> de entrada' + (fin ? ' + <strong>' + fmt(E.gastosFinanciados) + '</strong> de gastos de compra' : '') +
+        ' = <strong>' + fmt(E.hipoteca) + '</strong> que te presta el banco, el ' + pct(pctHip) +
         ' del precio, a ' + E.plazo + ' años: <strong>' + fmt(E.cuotaHoy) + '/mes</strong>' +
         (modalidad === 'fijo' ? '.' : ' hoy (hasta ' + fmt(E.cuotaPeor) + ' si el euríbor sube 2 puntos).');
     $('hc-bar-entrada').style.width = ancho(E.entrada);
-    $('hc-bar-hipoteca').style.width = ancho(E.hipoteca);
+    $('hc-bar-hipoteca').style.width = ancho(hipSobrePrecio);
     $('hc-bar-gastos').style.width = ancho(E.gastos.total);
+    $('hc-bar-gastos').classList.toggle('financiado', fin);
     $('hc-leyenda').innerHTML =
         '<span><i style="background:var(--success)"></i>Entrada, tuya · <b>' + fmt(E.entrada) + '</b></span>' +
         '<span><i style="background:var(--info)"></i>Hipoteca, del banco · <b>' + fmt(E.hipoteca) + '</b></span>' +
-        '<span><i style="background:var(--warning)"></i>Gastos de compra, tuyos · <b>' + fmt(E.gastos.total) + '</b></span>';
+        (fin
+            ? '<span><i style="background:var(--info);opacity:.55"></i>Gastos de compra, financiados · <b>' + fmt(E.gastos.total) + '</b></span>'
+            : '<span><i style="background:var(--warning)"></i>Gastos de compra, tuyos · <b>' + fmt(E.gastos.total) + '</b></span>');
     $('hc-total').textContent = fmt(E.hipoteca + intereses);
     $('hc-total-sub').textContent = 'en ' + E.plazo + ' años' + (modalidad === 'fijo' ? '' : ', con el tipo de hoy');
     $('hc-intereses').textContent = fmt(intereses);
@@ -966,7 +1012,8 @@ function render_hipoteca() {
     if (pctHip > 80.5) {
         ltv.hidden = false;
         ltv.innerHTML = '<strong>Pides el ' + pct(pctHip) + ' del precio.</strong> La banca suele financiar como mucho el 80 % ' +
-            '(del precio o de la tasación, lo que sea menor). Por encima hace falta un aval o una línea como la del ICO para jóvenes.';
+            '(del precio o de la tasación, lo que sea menor). Por encima hace falta un aval o una línea como la del ICO para jóvenes.' +
+            (fin ? ' Financiar los gastos suma ' + pct(E.gastosFinanciados / E.precio * 100) + ' a ese porcentaje.' : '');
     } else {
         ltv.hidden = true;
     }
@@ -979,7 +1026,7 @@ function render_hipoteca() {
     const pctPosible = Math.min(60, Math.floor((E.entrada + Math.max(sobra, 0)) / E.precio * 100));
     if (sobra > 1000 && pctPosible > E.entradaMin && E.hipoteca > 0) {
         const nuevaEntrada = E.precio * pctPosible / 100;
-        const nuevaHip = Math.max(0, E.precio - nuevaEntrada);
+        const nuevaHip = Math.max(0, E.precio - nuevaEntrada + E.gastosFinanciados);
         const nuevaCuota = H.cuotaMensual(nuevaHip, H.tipoEnAño(E.cfg, 0), E.plazo);
         const nuevosIntereses = nuevaHip > 0 ? H.totalIntereses(nuevaHip, E.cfg, E.plazo) : 0;
         mas.hidden = false;
@@ -1130,7 +1177,7 @@ function render_cuando_llego() {
         valores.push({
             año: y,
             precioMax: H.precioMaximo(cap, E.cuotaTope, E.cfg, E.plazo, E.entradaMin,
-                                      E.ccaa, E.obraNueva, E.joven, DEF),
+                                      E.ccaa, E.obraNueva, E.joven, DEF, E.financiaGastos),
         });
     }
     dibujarBarras($('proy-chart'), valores);
@@ -1214,7 +1261,7 @@ function dibujarBarras(svg, valores) {
    la vivienda): así siguen a lo que digan tus Gastos y el precio de la casa. */
 const ALMACEN = 'treasure:sim-vivienda:v1';
 const CAMPOS_GUARDADOS = ['sl-precio', 'sl-entrada', 'sl-plazo', 'sl-max-pct',
-    'sl-tipo-fijo', 'sl-años-fijos', 'in-ccaa', 'in-obra', 'in-joven',
+    'sl-tipo-fijo', 'sl-años-fijos', 'in-ccaa', 'in-obra', 'in-joven', 'in-financia-gastos',
     'in-euribor', 'in-diferencial', 'in-amortizacion', 'in-amort-modo'];
 
 let _guardadoPendiente = null;
@@ -1319,7 +1366,7 @@ $('btn-info-ratio').addEventListener('click', function () {
 ['sl-precio','sl-entrada','sl-plazo','sl-max-pct','sl-tipo-fijo','sl-años-fijos'].forEach(function (id) {
     $(id).addEventListener('input', actualizar);
 });
-['in-ccaa','in-obra','in-joven','in-euribor','in-diferencial','in-otras-cuotas',
+['in-ccaa','in-obra','in-joven','in-financia-gastos','in-euribor','in-diferencial','in-otras-cuotas',
  'in-amortizacion','in-amort-modo'].forEach(function (id) {
     $(id).addEventListener('input', actualizar);
     $(id).addEventListener('change', actualizar);
