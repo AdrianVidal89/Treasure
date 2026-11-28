@@ -88,6 +88,14 @@ def vista_distribucion(request):
     for fa in datos['fondos_aportaciones']:
         fa['previsto'] = previstos.get(getattr(fa['fondo'], 'id', None))
 
+    # Fotos de meses cerrados antes de que se guardara la lista: se rehace con
+    # lo que sí quedó, lo que estaba fuera del reparto.
+    if 'ingresos_a_decidir' not in datos:
+        datos['ingresos_a_decidir'] = [
+            dict(i, importe_mes=i.get('importe_mes', i.get('importe')), en_reparto=False)
+            for i in datos.get('ingresos_fuera_reparto') or []
+        ]
+
     return render(request, 'finanzas/distribucion/vista.html', {
         'hogar': hogar,
         'd': datos,
@@ -180,6 +188,28 @@ def ajustar_ingreso_mes(request):
             messages.success(request, f"Ingreso de '{fuente.nombre}' {accion}: €{importe_real}")
 
     return redirect(f"/finanzas/distribucion/?mes={mes}&anio={anio}")
+
+
+@login_required
+def decidir_reparto_ingreso(request, ingreso_id):
+    """El último paso del reparto: si un ingreso (el alquiler) entra a
+    repartirse o se queda aparte. Cuenta en «lo que entra» en los dos casos."""
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
+
+    mes = request.POST.get('mes', '')
+    anio = request.POST.get('anio', '')
+    if request.method == 'POST':
+        fuente = get_object_or_404(FuenteIngreso, id=ingreso_id, hogar=hogar)
+        fuente.incluir_en_distribucion = request.POST.get('repartir') == '1'
+        fuente.save(update_fields=['incluir_en_distribucion'])
+        if fuente.incluir_en_distribucion:
+            messages.success(request, f"'{fuente.nombre}' entra en el reparto.")
+        else:
+            messages.success(request, f"'{fuente.nombre}' se queda fuera del reparto.")
+
+    return redirect(f"/finanzas/distribucion/?mes={mes}&anio={anio}#paso-aparte")
 
 
 # ---------------------------------------------------------------------------

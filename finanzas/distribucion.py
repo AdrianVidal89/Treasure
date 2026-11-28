@@ -143,6 +143,11 @@ def calcular_flujos(hogar, mes=None, anio=None):
     # aparte para poder decir en el reparto qué se está dejando fuera y por qué.
     fuera_reparto = []
     total_fuera_reparto = Decimal('0')
+    total_fuera_reparto_mes = Decimal('0')
+    # Los ingresos sobre los que se decide si entran o no en el reparto: los
+    # que ya están fuera y los que pertenecen a una casa (el alquiler), aunque
+    # hoy se repartan.
+    a_decidir = []
 
     for m in miembros:
         # Las fuentes marcadas como fuera del reparto siguen declaradas (total
@@ -160,6 +165,12 @@ def calcular_flujos(hogar, mes=None, anio=None):
 
         for f in fuentes:
             b, p, tiene_ajuste = _neto_fuente_mes(f, mes, anio)
+            if f.propiedad_id:
+                a_decidir.append({
+                    'id': f.id, 'fuente': f.nombre, 'uid': m.user.id,
+                    'miembro': m.user.first_name or m.user.username,
+                    'importe_mes': b, 'en_reparto': True,
+                })
             b_base, _ = _neto_fuente_base(f)
             # Lo cobrado por cada fuente y lo que se preveía: si un mes cerrado
             # se corrige después, se cambia solo esa fuente (ver cierres.py).
@@ -182,16 +193,33 @@ def calcular_flujos(hogar, mes=None, anio=None):
             ing_pond += p
             ing_base_puro += b_base
 
+        # Lo que entra de verdad también incluye lo que no se reparte: cuenta
+        # en «lo que entra» y en el ahorro del mes, y es en el último paso
+        # (las transferencias) donde se decide si se reparte o se queda aparte.
+        fuera_miembro = []
         for f in FuenteIngreso.objects.filter(
             usuario=m.user, hogar=hogar, activo=True, incluir_en_distribucion=False,
         ):
             base, _ = _neto_fuente_base(f)
-            fuera_reparto.append({
+            del_mes, _, declarado = _neto_fuente_mes(f, mes, anio)
+            item = {
+                'id': f.id,
                 'fuente': f.nombre,
                 'miembro': m.user.first_name or m.user.username,
+                'uid': m.user.id,
                 'importe': base,
-            })
+                'importe_mes': del_mes,
+                'declarado': declarado,
+            }
+            fuera_reparto.append(item)
+            fuera_miembro.append(item)
             total_fuera_reparto += base
+            total_fuera_reparto_mes += del_mes
+        ingreso_fuera = sum((i['importe_mes'] for i in fuera_miembro), Decimal('0'))
+        a_decidir.extend({
+            'id': i['id'], 'fuente': i['fuente'], 'uid': i['uid'], 'miembro': i['miembro'],
+            'importe_mes': i['importe_mes'], 'en_reparto': False,
+        } for i in fuera_miembro)
 
         fuentes_lista = [{'id': f.id, 'nombre': f.nombre} for f in fuentes]
         if fuentes_lista and len(ajustes_mes) == len(fuentes_lista):
@@ -208,6 +236,14 @@ def calcular_flujos(hogar, mes=None, anio=None):
             'extras_mes': extras_mes,
             'ajustes_mes': ajustes_mes,
             'fuentes': fuentes_lista,
+            # Para declarar lo cobrado en el mes vale cualquier fuente, también
+            # la que no se reparte.
+            'fuentes_declarables': fuentes_lista + [
+                {'id': i['id'], 'nombre': i['fuente']} for i in fuera_miembro
+            ],
+            'fuera_reparto': fuera_miembro,
+            'ingreso_fuera': ingreso_fuera,
+            'ingreso_total': ing_base + ingreso_fuera,
             'por_fuente': por_fuente,
             'origen_ingreso': origen_ingreso,
             'gastos_individuales': Decimal('0'),
@@ -587,6 +623,8 @@ def calcular_flujos(hogar, mes=None, anio=None):
         dm['aportaciones_total'] = sum(
             ap['importe_base'] for ap in dm['aportaciones_fondos']
         )
+        # Lo que no se reparte se queda en la cuenta de quien lo cobra.
+        dm['queda_en_cuenta'] = dm['libre_base'] + dm['ingreso_fuera']
         dm['pct_ingreso'] = (
             round(dm['ingreso_base'] / total_base_hogar * 100, 2) if total_base_hogar > 0 else Decimal('0')
         )
@@ -647,6 +685,11 @@ def calcular_flujos(hogar, mes=None, anio=None):
         'ingreso_total_hogar': total_base_puro_hogar + total_fuera_reparto,
         'ingresos_fuera_reparto': fuera_reparto,
         'total_fuera_reparto': total_fuera_reparto,
+        # Lo mismo, pero lo que entra ESTE mes (con lo declarado y los cobros
+        # que no son mensuales): es lo que suma a «lo que entra» del reparto.
+        'total_fuera_reparto_mes': total_fuera_reparto_mes,
+        'ingreso_entra_hogar': total_base_hogar + total_fuera_reparto_mes,
+        'ingresos_a_decidir': a_decidir,
 
         'gastos_hogar_total': gastos_hogar_total,
         'total_gastos_individuales': total_gastos_ind,

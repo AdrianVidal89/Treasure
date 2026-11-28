@@ -199,6 +199,8 @@ def calcular_informe_ventas(hogar, anio):
         'perdidas': perdidas,
         'ganancia_neta': ganancia_neta,
         'depositos': depositos['depositos'],
+        'depositos_retenidos': depositos['retenidos'],
+        'interes_retenido': depositos['total_retenido'],
         'interes_depositos': interes_depositos,
         'base_ahorro': base_ahorro,
         'impuesto_estimado': impuesto_estimado,
@@ -224,6 +226,7 @@ def calcular_informe_depositos(hogar, anio):
     )
 
     filas = []
+    retenidos = []
     for inv in depositos:
         interes_anio = inv.deposito_interes_anio(anio)
         estado = inv.deposito_estado()
@@ -234,7 +237,9 @@ def calcular_informe_depositos(hogar, anio):
         # Incluimos el depósito si generó interés ese año o se liquidó ese año.
         if interes_anio == 0 and not liquidado_en_anio:
             continue
-        filas.append({
+        # Una cuenta remunerada cuyos intereses ya llegan retenidos se enseña,
+        # pero no suma al impuesto estimado.
+        (retenidos if inv.deposito_retencion_origen else filas).append({
             'nombre': inv.nombre,
             'titular': _titular_deposito(inv),
             'fondo': inv.fondo.nombre if inv.fondo_id else '',
@@ -253,5 +258,8 @@ def calcular_informe_depositos(hogar, anio):
         })
 
     filas.sort(key=lambda f: (f['titular'], f['nombre']))
+    retenidos.sort(key=lambda f: (f['titular'], f['nombre']))
     total_interes = sum((f['interes_anio'] for f in filas), Decimal('0'))
-    return {'anio': anio, 'depositos': filas, 'total_interes': total_interes}
+    total_retenido = sum((f['interes_anio'] for f in retenidos), Decimal('0'))
+    return {'anio': anio, 'depositos': filas, 'total_interes': total_interes,
+            'retenidos': retenidos, 'total_retenido': total_retenido}

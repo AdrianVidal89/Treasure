@@ -25,6 +25,7 @@ CLASES = {
     'inversion': 'Inversión',
     'colchon': 'Sobra en un fondo de gastos',
     'en_cuenta': 'Se queda en la cuenta de cada uno',
+    'aparte': 'No se reparte',
     'sin_fondo': 'Gastos que no paga ningún fondo',
     'falta': 'Falta por cubrir',
 }
@@ -43,12 +44,30 @@ def desglose_ahorro(d):
     inversión, lo que sobra en un fondo de gastos, lo que se queda en la
     cuenta de alguien, y en negativo los gastos que no tienen fondo (se
     pagarán de alguno de esos sitios) o lo que falta para cubrir un fondo.
+
+    Lo que entra es TODO lo que entra, también lo que no se reparte (el
+    alquiler que se lleva aparte): no se distribuye, pero es dinero del hogar
+    que no se gasta, y se enseña como un destino más.
     """
-    ingreso = d.get('ingreso_base_hogar') or _CERO
+    fuera = d.get('total_fuera_reparto_mes')
+    if fuera is None:
+        # Fotos de meses cerrados antes de guardar lo del mes.
+        fuera = d.get('total_fuera_reparto') or _CERO
+    ingreso = (d.get('ingreso_base_hogar') or _CERO) + fuera
     gastos = d.get('total_gastos_all') or _CERO
     ahorro = ingreso - gastos
 
     destinos = []
+    for i in d.get('ingresos_fuera_reparto') or []:
+        importe = i.get('importe_mes', i.get('importe')) or _CERO
+        if abs(importe) < _CENT:
+            continue
+        destinos.append({
+            'nombre': f"{i.get('fuente', 'Ingreso')} de {i.get('miembro', '')}".strip(),
+            'color': '', 'cuenta': '',
+            'clase': 'aparte',
+            'importe': importe,
+        })
     cubiertos = _CERO
     for fa in d.get('fondos_aportaciones') or []:
         fondo = fa.get('fondo')
@@ -112,7 +131,9 @@ def desglose_ahorro(d):
         x['pct_ingreso'] = pct(-x['importe'], ingreso)
 
     inversion = sum((x['importe'] for x in positivos if x['clase'] == 'inversion'), _CERO)
+    from .distribucion import clasificar_salud
     return {
+        'semaforo': clasificar_salud(pct(ahorro, ingreso))[0],
         'ingreso': ingreso,
         'gastos': gastos,
         'ahorro': ahorro,
