@@ -101,6 +101,7 @@ urlpatterns = [
     path('distribucion/', views_distribucion.vista_distribucion, name='vista_distribucion'),
     path('distribucion/resumen-anual/', views_distribucion.vista_resumen_anual, name='resumen_anual'),
     path('distribucion/ajustar-ingreso/', views_distribucion.ajustar_ingreso_mes, name='ajustar_ingreso_mes'),
+    path('distribucion/ingreso/<int:ingreso_id>/reparto/', views_distribucion.decidir_reparto_ingreso, name='decidir_reparto_ingreso'),
 
     # ── Fondos (Gestión): qué fondos hay y qué gastos cubre cada uno ──────
     path('fondos/', views_fondos.listar_fondos, name='listar_fondos'),

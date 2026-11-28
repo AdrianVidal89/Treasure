@@ -304,6 +304,12 @@ class Inversion(models.Model):
         null=True, blank=True,
         help_text="Fecha a la que corresponde el saldo real indicado.",
     )
+    deposito_retencion_origen = models.BooleanField(
+        default=False,
+        help_text="Cuenta remunerada cuyos intereses ya llegan con la retención "
+                  "hecha: el informe de Hacienda la enseña aparte y no la suma al "
+                  "impuesto estimado.",
+    )
     fecha_creacion = models.DateField(auto_now_add=True)
 
     def __str__(self):

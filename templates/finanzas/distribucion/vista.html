@@ -42,21 +42,6 @@
 </div>
 {% endif %}
 
-{% if d.ingresos_fuera_reparto %}
-<!-- Lo que se está dejando fuera del reparto, dicho en voz alta: si no, la
-     cifra de ingresos de aquí no cuadra con la del dashboard y parece un fallo. -->
-<div class="aviso-fuera-reparto">
-    <svg class="icon"><use href="#i-info"/></svg>
-    <span>
-        Se está omitiendo del reparto, por decisión tuya,
-        <strong>{{ d.total_fuera_reparto|euro:2 }}/mes</strong>:
-        {% for i in d.ingresos_fuera_reparto %}{{ i.fuente }} de {{ i.miembro }} ({{ i.importe|euro:2 }}){% if not forloop.last %}, {% endif %}{% endfor %}.
-        Sigue contando como ingreso del hogar en el Dashboard.
-    </span>
-    <a href="{% url 'finanzas:listar_ingresos' %}" class="btn btn-secondary">Ingresos</a>
-</div>
-{% endif %}
-
 {% if d.puntuales %}
 <!-- Gastos puntuales planificados (la boda, el calentador): no son gasto del
      mes, son dinero que se aparta en la reserva de los anuales hasta el pago. -->
@@ -89,7 +74,7 @@
         <div class="ah-titular">
             <span class="ah-etiqueta">{% if ah.en_numeros_rojos %}Este mes gastáis más de lo que entra{% else %}Este mes ahorráis{% endif %}</span>
             <span class="ah-cifra numero">{{ ah.ahorro|euro:0 }}</span>
-            <span class="ah-sub">el <strong class="semaforo-{{ d.semaforo }}">{{ ah.tasa|floatformat:1 }} %</strong> de lo que entra{% if ah.inversion %} · {{ ah.inversion|euro:0 }} van a inversión{% endif %}</span>
+            <span class="ah-sub">el <strong class="semaforo-{{ ah.semaforo|default:d.semaforo }}">{{ ah.tasa|floatformat:1 }} %</strong> de lo que entra{% if ah.inversion %} · {{ ah.inversion|euro:0 }} van a inversión{% endif %}</span>
         </div>
         <dl class="ah-cuentas">
             <div><dt>Entra</dt><dd class="numero">{{ ah.ingreso|euro:0 }}</dd></div>
@@ -118,7 +103,7 @@
             {% for x in ah.destinos %}
             <li class="ah-fila">
                 <span class="ah-punto ah-c-{{ x.clase }}"{% if x.color %} style="--c:{{ x.color }};"{% endif %}></span>
-                <span class="ah-nombre">{{ x.nombre }}{% if x.clase == 'inversion' %} <em class="ah-tag">inversión</em>{% elif x.clase == 'colchon' %} <em class="ah-tag">sobra en el fondo</em>{% endif %}</span>
+                <span class="ah-nombre">{{ x.nombre }}{% if x.clase == 'inversion' %} <em class="ah-tag">inversión</em>{% elif x.clase == 'colchon' %} <em class="ah-tag">sobra en el fondo</em>{% elif x.clase == 'aparte' %} <a class="ah-tag ah-tag-aparte" href="#paso-aparte">no se reparte</a>{% endif %}</span>
                 <span class="ah-pct numero">{{ x.pct_ingreso|floatformat:1 }} %</span>
                 <span class="ah-importe numero">{{ x.importe|euro:2 }}</span>
             </li>
@@ -154,7 +139,7 @@
         <div>
             <span class="paso-num">1</span>
             <span class="paso-titulo">Lo que entra en {{ d.mes_nombre }}</span>
-            <p class="paso-sub">El ingreso neto de cada uno este mes. De aquí sale el peso de cada persona cuando algo se reparte «según ingresos».</p>
+            <p class="paso-sub">Todo lo que entra este mes, persona a persona, alquileres incluidos. El peso de cada uno cuando algo se reparte «según ingresos» sale de lo que se reparte; si un ingreso se reparte o no se decide en el último paso.</p>
         </div>
     </div>
 
@@ -179,17 +164,18 @@
             {% else %}<span class="chip chip-previsto" title="No has declarado el ingreso de este mes: se usa lo previsto">previsto</span>{% endif %}
         </div>
         <div class="entra-cifras">
-            <span class="entra-importe">{{ dm.ingreso_base|euro:2 }}</span>
-            <span class="entra-pct">{{ dm.pct_ingreso|floatformat:2 }}% del hogar</span>
+            <span class="entra-importe">{{ dm.ingreso_total|default:dm.ingreso_base|euro:2 }}</span>
+            <span class="entra-pct">{{ dm.pct_ingreso|floatformat:2 }}% del reparto</span>
         </div>
-        {% if dm.ajustes_mes or dm.extras_mes or dm.gastos_individuales > 0 %}
+        {% if dm.ajustes_mes or dm.extras_mes or dm.gastos_individuales > 0 or dm.fuera_reparto %}
         <div class="persona-chips">
             {% for aj in dm.ajustes_mes %}<span class="chip chip-ajuste" title="Previsto {{ aj.importe_base|euro:2 }}">{{ aj.fuente }}: {{ aj.importe_ajustado|euro:2 }} (previsto {{ aj.importe_base|euro:2 }})</span>{% endfor %}
             {% for ex in dm.extras_mes %}<span class="chip chip-extra">{{ ex.fuente }}: +{{ ex.importe|euro:2 }} extra</span>{% endfor %}
+            {% for fr in dm.fuera_reparto %}<a class="chip chip-aparte" href="#paso-aparte" title="Cuenta en lo que entra; no se reparte (se decide en el paso 4)">{{ fr.fuente }}: {{ fr.importe_mes|euro:2 }} · no se reparte</a>{% endfor %}
             {% if dm.gastos_individuales > 0 %}<span class="chip chip-gasto">Gastos solo suyos: −{{ dm.gastos_individuales|euro:2 }}</span>{% endif %}
         </div>
         {% endif %}
-        {% if dm.fuentes %}
+        {% if dm.fuentes or dm.fuera_reparto %}
         <button type="button" onclick="toggleEl('ajuste-{{ dm.miembro.user.id }}')" class="btn btn-secondary btn-mini entra-btn">Declarar ingreso del mes</button>
         <div id="ajuste-{{ dm.miembro.user.id }}" class="entra-ajuste" style="display:none;">
             <form method="post" action="{% url 'finanzas:ajustar_ingreso_mes' %}" class="ajuste-form">
@@ -198,7 +184,7 @@
                 <input type="hidden" name="anio" value="{{ d.anio }}">
                 <div style="flex:1; min-width:120px;">
                     <label class="lbl-sm">Fuente</label>
-                    <select name="fuente_id" class="inp-sm">{% for fu in dm.fuentes %}<option value="{{ fu.id }}">{{ fu.nombre }}</option>{% endfor %}</select>
+                    <select name="fuente_id" class="inp-sm">{% for fu in dm.fuentes_declarables|default:dm.fuentes %}<option value="{{ fu.id }}">{{ fu.nombre }}</option>{% endfor %}</select>
                 </div>
                 <div style="min-width:110px;">
                     <label class="lbl-sm">Neto cobrado (€)</label>
@@ -215,7 +201,10 @@
     </div>
     {% endfor %}
     </div>
-    <div class="entra-total"><span>Total del hogar</span><span>{{ d.ingreso_base_hogar|euro:2 }}</span></div>
+    <div class="entra-total"><span>Total del hogar</span><span>{{ ah.ingreso|euro:2 }}</span></div>
+    {% if d.total_fuera_reparto_mes or d.total_fuera_reparto %}
+    <p class="entra-total-sub">{{ d.ingreso_base_hogar|euro:2 }} se reparten · {{ d.total_fuera_reparto_mes|default:d.total_fuera_reparto|euro:2 }} <a href="#paso-aparte">se quedan aparte</a></p>
+    {% endif %}
 </section>
 
 
@@ -503,7 +492,8 @@
             <div class="resumen-row"><span class="rl">Ingreso de {{ d.mes_nombre|lower }}</span><span style="color:var(--success);">+{{ dm.ingreso_base|euro:2 }}</span></div>
             {% if dm.gastos_individuales > 0 %}<div class="resumen-row"><span class="rl">Gastos solo suyos</span><span style="color:var(--danger);">−{{ dm.gastos_individuales|euro:2 }}</span></div>{% endif %}
             <div class="resumen-row"><span class="rl">Transferencias</span><span style="color:var(--uc);">−{{ dm.aportaciones_total|euro:2 }}</span></div>
-            <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span><span style="color:{% if dm.libre_base >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.libre_base|euro:2 }}</span></div>
+            {% if dm.ingreso_fuera %}<div class="resumen-row"><span class="rl">No se reparte ({% for fr in dm.fuera_reparto %}{{ fr.fuente }}{% if not forloop.last %}, {% endif %}{% endfor %})</span><span style="color:var(--success);">+{{ dm.ingreso_fuera|euro:2 }}</span></div>{% endif %}
+            <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span>{% if dm.ingreso_fuera %}<span style="color:{% if dm.queda_en_cuenta >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.queda_en_cuenta|euro:2 }}</span>{% else %}<span style="color:{% if dm.libre_base >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.libre_base|euro:2 }}</span>{% endif %}</div>
         </div>
     </div>
     {% endfor %}
@@ -521,6 +511,37 @@
                 <div class="transfer-sub">{{ tc.nombre }}</div>
             </div>
             <div class="transfer-importe" style="color:{{ tc.color }};">{{ tc.importe|euro:2 }}</div>
+        </div>
+        {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% if d.ingresos_a_decidir %}
+    <!-- La decisión va al final: el ingreso ya ha contado en lo que entra; aquí
+         se elige si se reparte con las reglas o se queda en la cuenta de quien
+         lo cobra. -->
+    <div class="paso-sub-bloque" id="paso-aparte">
+        <span class="paso-subtitulo">¿Se reparte o se queda aparte?</span>
+        <p class="paso-sub">Estos ingresos cuentan siempre en lo que entra. Si se reparten, pasan por las reglas y cambian el peso de cada uno; si no, se quedan en la cuenta de quien los cobra.</p>
+        <div class="aparte-lista">
+        {% for i in d.ingresos_a_decidir %}
+        <div class="aparte-fila{% if not i.en_reparto %} fuera{% endif %}" style="--uc: {{ i.uid|color_usuario }};">
+            <div class="aparte-quien">
+                <span class="persona-dot"></span>
+                <span class="aparte-nombre">{{ i.fuente }}</span>
+                <span class="aparte-sub">de {{ i.miembro }} · {{ i.importe_mes|euro:2 }} este mes</span>
+            </div>
+            {% if solo_lectura %}
+            <span class="chip {% if i.en_reparto %}chip-ok{% else %}chip-aparte{% endif %}">{% if i.en_reparto %}se repartió{% else %}se quedó aparte{% endif %}</span>
+            {% else %}
+            <form method="post" action="{% url 'finanzas:decidir_reparto_ingreso' i.id %}" class="aparte-opciones" role="group" aria-label="¿Se reparte {{ i.fuente }}?">
+                {% csrf_token %}
+                <input type="hidden" name="mes" value="{{ d.mes }}">
+                <input type="hidden" name="anio" value="{{ d.anio }}">
+                <button type="submit" name="repartir" value="1" class="aparte-opt{% if i.en_reparto %} activa{% endif %}"{% if i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se reparte</button>
+                <button type="submit" name="repartir" value="0" class="aparte-opt{% if not i.en_reparto %} activa{% endif %}"{% if not i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se queda aparte</button>
+            </form>
+            {% endif %}
         </div>
         {% endfor %}
         </div>
@@ -878,6 +899,21 @@ section.paso { border-top:1px solid var(--border); padding-top:22px; }
 .entra-btn { margin-top:10px; }
 .entra-total { display:flex; justify-content:space-between; margin-top:10px; padding:10px 14px; border-radius:10px; background:var(--surface-2); font-size:0.86rem; font-weight:700; color:var(--text-color); font-variant-numeric:tabular-nums; }
 .chip-ok { background:color-mix(in srgb, var(--success) 12%, transparent); color:var(--success); border:1px solid color-mix(in srgb, var(--success) 25%, transparent); }
+.entra-total-sub { margin:6px 14px 0; font-size:0.78rem; color:var(--muted); text-align:right; }
+.entra-total-sub a { color:var(--primary-color); }
+.chip-aparte { background:color-mix(in srgb, var(--warning) 12%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 25%, transparent); text-decoration:none; }
+.ah-tag-aparte { color:var(--warning) !important; background:color-mix(in srgb, var(--warning) 12%, transparent) !important; }
+.aparte-lista { display:grid; gap:8px; margin-top:10px; }
+.aparte-fila { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border:1px solid var(--border); border-left:4px solid var(--uc); border-radius:12px; padding:10px 14px; background:var(--surface); }
+.aparte-quien { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+.aparte-nombre { font-weight:700; color:var(--text-color); }
+.aparte-sub { font-size:0.8rem; color:var(--muted); font-variant-numeric:tabular-nums; }
+.aparte-opciones { display:inline-flex; padding:3px; gap:3px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border); }
+.aparte-opt { border:0; background:transparent; color:var(--muted); font:inherit; font-size:0.8rem; font-weight:600; padding:7px 12px; border-radius:8px; cursor:pointer; transition:background-color 160ms cubic-bezier(.23,1,.32,1), color 160ms cubic-bezier(.23,1,.32,1), transform 120ms cubic-bezier(.23,1,.32,1); }
+.aparte-opt:active:not(:disabled) { transform:scale(0.97); }
+.aparte-opt.activa { background:var(--surface); color:var(--text-color); box-shadow:0 1px 2px rgba(0,0,0,.12); cursor:default; }
+.aparte-fila.fuera .aparte-opt.activa { color:var(--warning); }
+@media (hover:hover) { .aparte-opt:not(.activa):hover { color:var(--text-color); } }
 .chip-previsto { background:var(--surface-2); color:var(--muted); border:1px dashed var(--border-strong); }
 .chip-gasto { background:color-mix(in srgb, var(--danger) 10%, transparent); color:var(--danger); border:1px solid color-mix(in srgb, var(--danger) 20%, transparent); }
 

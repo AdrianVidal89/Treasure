@@ -1059,6 +1059,7 @@ h1 { font-size: 24px; margin-bottom: 10px; color: var(--text-color); }
     --ah-inversion: #2f7fb5;
     --ah-colchon: color-mix(in srgb, var(--accent-color) 55%, var(--surface));
     --ah-en-cuenta: color-mix(in srgb, var(--accent-color) 35%, var(--surface));
+    --ah-aparte: color-mix(in srgb, var(--warning, #c98a1a) 70%, var(--surface));
 }
 :root[data-theme="black"] { --ah-inversion: #5ad8ff; }
 
@@ -1145,6 +1146,7 @@ button, .btn, .sidebar-link, .barra-movil a { -webkit-tap-highlight-color: trans
 .ah-c-inversion { --c: var(--ah-inversion); }
 .ah-c-colchon { --c: var(--ah-colchon); }
 .ah-c-en_cuenta { --c: var(--ah-en-cuenta); }
+.ah-c-aparte { --c: var(--ah-aparte); }
 .ah-c-sin_fondo, .ah-c-falta { --c: var(--danger); }
 /* Un fondo con color propio manda sobre el de su clase (inline --c). */
 

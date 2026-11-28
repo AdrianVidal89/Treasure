@@ -206,6 +206,15 @@
                                value="{{ form.instance.deposito_fecha_liquidacion|date:'Y-m-d' }}">
                     </div>
                 </div>
+                <div class="fg" style="display: flex; align-items: center; gap: 12px; padding: 4px 0 10px;">
+                    <input type="checkbox" name="deposito_retencion_origen" id="id_deposito_retencion_origen"
+                           {% if form.instance.deposito_retencion_origen %}checked{% endif %}
+                           style="width: 18px; height: 18px; accent-color: var(--primary-color);">
+                    <label for="id_deposito_retencion_origen" style="margin: 0; cursor: pointer;">
+                        Cuenta remunerada: los intereses ya vienen con la retención hecha
+                        <span style="display:block; font-size:0.75rem; color:var(--muted); font-weight:400;">Sale aparte en el informe de Hacienda y no suma al impuesto estimado.</span>
+                    </label>
+                </div>
                 <div style="font-size: 0.75rem; color: var(--muted); margin-top: 4px;">
                     El valor del depósito se calcula con el interés compuesto a esta frecuencia,
                     a partir de las aportaciones y retiradas que registres en su ficha. La fecha de

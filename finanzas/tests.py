@@ -367,6 +367,27 @@ class InformeDepositosTests(TestCase):
         self.assertTrue(len(informe['depositos']) >= 0)  # depende del año
         self.assertGreaterEqual(informe['base_ahorro'], informe['interes_depositos'])
 
+    def test_cuenta_remunerada_con_retencion_va_aparte(self):
+        """Sus intereses ya llegan retenidos: se enseñan, pero no suman al
+        impuesto estimado."""
+        from .informe_hacienda import calcular_informe_ventas
+
+        cuenta = Inversion.objects.create(
+            usuario=self.user, nombre='Bankinter', tipo='DEPOSITO',
+            deposito_tipo_interes=Decimal('4'), deposito_frecuencia='mensual',
+            deposito_retencion_origen=True,
+        )
+        MovimientoInversion.objects.create(
+            inversion=cuenta, fecha=datetime.date(datetime.date.today().year - 1, 1, 1),
+            tipo='COMPRA', cantidad=Decimal('10000'), precio_unitario=Decimal('1'),
+        )
+        informe = calcular_informe_ventas(self.hogar, datetime.date.today().year)
+        self.assertEqual(informe['depositos'], [])
+        self.assertEqual(informe['interes_depositos'], Decimal('0'))
+        self.assertEqual(informe['base_ahorro'], Decimal('0'))
+        self.assertEqual([d['nombre'] for d in informe['depositos_retenidos']], ['Bankinter'])
+        self.assertGreater(informe['interes_retenido'], 0)
+
 
 class DepositoContabilidadTests(TestCase):
     """Ajustes: la retirada total no debe dejar el interés negativo, y el saldo
@@ -959,6 +980,51 @@ class IngresoFueraDeLaDistribucionTests(TestCase):
         self.alquiler.refresh_from_db()
         self.assertFalse(self.alquiler.incluir_en_distribucion)
         self.assertEqual(self._ingreso_distribuido(), Decimal('2000'))
+
+
+    def test_lo_que_entra_cuenta_el_alquiler_aunque_no_se_reparta(self):
+        """«Lo que entra» es todo lo que entra; si se reparte o no se decide al
+        final, en las transferencias."""
+        from .ahorro import desglose_ahorro
+        from .distribucion import calcular_flujos
+
+        self.alquiler.incluir_en_distribucion = False
+        self.alquiler.save()
+        d = calcular_flujos(self.hogar)
+        self.assertEqual(d['ingreso_base_hogar'], Decimal('2000'))
+        self.assertEqual(d['total_fuera_reparto_mes'], Decimal('1000'))
+        ah = desglose_ahorro(d)
+        self.assertEqual(ah['ingreso'], Decimal('3000'))
+        self.assertEqual(ah['ahorro'], Decimal('3000'))
+        aparte = [x for x in ah['destinos'] if x['clase'] == 'aparte']
+        self.assertEqual(aparte[0]['importe'], Decimal('1000'))
+        dm = d['datos_miembros'][0]
+        self.assertEqual(dm['ingreso_total'], Decimal('3000'))
+        self.assertEqual(dm['queda_en_cuenta'], Decimal('3000'))
+
+    def test_en_el_ultimo_paso_se_decide_si_se_reparte(self):
+        self.alquiler.incluir_en_distribucion = False
+        self.alquiler.save()
+        self.client.force_login(self.user)
+        url = reverse('finanzas:vista_distribucion')
+        resp = self.client.get(url)
+        self.assertContains(resp, 'paso-aparte')
+        self.assertContains(resp, 'Se queda aparte')
+        self.assertEqual(resp.context['ah']['ingreso'], Decimal('3000'))
+
+        resp = self.client.post(
+            reverse('finanzas:decidir_reparto_ingreso', args=[self.alquiler.id]),
+            {'repartir': '1', 'mes': '6', 'anio': '2026'})
+        self.assertEqual(resp.status_code, 302)
+        self.alquiler.refresh_from_db()
+        self.assertTrue(self.alquiler.incluir_en_distribucion)
+        self.assertEqual(self._ingreso_distribuido(), Decimal('3000'))
+
+        self.client.post(
+            reverse('finanzas:decidir_reparto_ingreso', args=[self.alquiler.id]),
+            {'repartir': '0', 'mes': '6', 'anio': '2026'})
+        self.alquiler.refresh_from_db()
+        self.assertFalse(self.alquiler.incluir_en_distribucion)
 
 
 class MesCerradoEnTodaLaAppTests(TestCase):
@@ -2579,9 +2645,11 @@ class IngresosFueraDelRepartoTests(TestCase):
         self.assertGreater(respuesta.context['salud_tasa'], 0)
         self.assertGreater(respuesta.context['ahorro']['mensual'], 0)
 
-    def test_la_distribucion_avisa_de_lo_omitido(self):
+    def test_la_distribucion_lo_cuenta_y_deja_decidir_al_final(self):
         respuesta = self.client.get(reverse('finanzas:vista_distribucion'))
-        self.assertContains(respuesta, 'Se está omitiendo del reparto')
+        self.assertContains(respuesta, '¿Se reparte o se queda aparte?')
+        self.assertContains(respuesta, 'Alquiler del piso')
+        self.assertEqual(respuesta.context['ah']['ingreso'], Decimal('2700'))
 
 
 class PantallasSeRenderizanTests(TestCase):

@@ -94,6 +94,44 @@
     </div>
     {% endif %}
 
+    {% if informe.depositos_retenidos %}
+    <div style="margin: 8px 0 6px;">
+        <h2 style="font-size:1.05rem; margin:0 0 4px;">Cuentas remuneradas con retención en origen</h2>
+        <p class="text-muted" style="font-size:0.82rem; margin:0 0 8px;">
+            Sus intereses ya llegan con la retención hecha: se enseñan para tenerlos a la vista,
+            pero no suman a la base ni al impuesto estimado de arriba. En el borrador de la renta
+            aparecen ya con su retención.
+        </p>
+    </div>
+    <div class="table-scroll">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Cuenta</th><th>Titular</th><th>Fondo</th><th class="num">Tipo</th>
+                    <th class="num">Interés {{ anio_actual }}</th><th class="num">Saldo</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in informe.depositos_retenidos %}
+                <tr>
+                    <td>{{ d.nombre }}</td>
+                    <td>{{ d.titular }}{% if d.titular_compartido %} <span class="text-muted" style="font-size:0.72rem;">(fondo compartido)</span>{% endif %}</td>
+                    <td class="text-muted">{{ d.fondo|default:"—" }}</td>
+                    <td class="num">{{ d.tipo_interes|default:"0"|floatformat:"-3" }}% {{ d.frecuencia|lower }}</td>
+                    <td class="num text-muted">{{ d.interes_anio|euro:2 }}</td>
+                    <td class="num text-muted">{{ d.saldo|euro:2 }}</td>
+                </tr>
+                {% endfor %}
+                <tr>
+                    <td colspan="4" class="num" style="font-weight:700;">Total ya retenido {{ anio_actual }}</td>
+                    <td class="num text-muted" style="font-weight:700;">{{ informe.interes_retenido|euro:2 }}</td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
     {% if informe.hay_sin_cobertura %}
     <div class="badge badge-warning" style="display:flex; gap:8px; padding:12px 14px; margin-bottom:14px; align-items:flex-start;">
         <svg class="icon"><use href="#i-alert"/></svg>

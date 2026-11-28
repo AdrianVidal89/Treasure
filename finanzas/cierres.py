@@ -48,7 +48,7 @@ CAMPOS_CONGELADOS = {
 CLAVES_DETALLE = (
     'datos_miembros', 'fondos_aportaciones', 'transferencias_cascada',
     'calculos_cubrir', 'reglas_aplicadas', 'ingresos_fuera_reparto',
-    'total_fuera_reparto', 'puntuales', 'aporte_puntuales', 'puntuales_en_aporte',
+    'total_fuera_reparto', 'total_fuera_reparto_mes', 'ingresos_a_decidir', 'puntuales', 'aporte_puntuales', 'puntuales_en_aporte',
     'gastos_hogar_total', 'total_gastos_individuales', 'total_gastos_cubiertos',
     'libre_personal', 'libre_comun',
 )
@@ -328,6 +328,8 @@ def corregir_ingreso_cerrado(hogar, año, mes):
         total_delta += delta
         dm['ingreso_base'] = _plano(nuevo)
         dm['libre_base'] = _plano(Decimal(dm['libre_base']) + delta)
+        if 'queda_en_cuenta' in dm:
+            dm['queda_en_cuenta'] = _plano(Decimal(dm['queda_en_cuenta']) + delta)
         dm['ajustes_mes'] = ajustes_mes
         n_decl = len(ajustes_mes)
         dm['origen_ingreso'] = ('declarado' if n_decl == len(dm['por_fuente'])

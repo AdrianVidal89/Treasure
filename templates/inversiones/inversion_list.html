@@ -627,7 +627,7 @@
                     <a href="{% url 'finanzas:detalle' item.inv.id %}" style="color: inherit; text-decoration: none;">
                         {{ item.inv.nombre }}
                     </a>
-                    <span class="badge-tipo badge-DEPOSITO" style="margin-left: 6px;">{{ item.inv.get_tipo_display }}</span>
+                    <span class="badge-tipo badge-DEPOSITO" style="margin-left: 6px;">{% if item.inv.deposito_retencion_origen %}Cuenta remunerada{% else %}{{ item.inv.get_tipo_display }}{% endif %}</span>
                 </div>
                 <div class="dep-meta">
                     {{ item.inv.plataforma|default:"—" }}
