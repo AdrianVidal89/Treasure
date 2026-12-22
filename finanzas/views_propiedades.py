@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from . import costes_activo, hipoteca_propiedad, rentabilidad
 from .alquiler import _es_hipoteca
+from .peticion import anio_valido
 from .models import CategoriaGasto, PartidaGasto, Propiedad, HistorialPropiedad
 
 MESES_NOMBRES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
@@ -126,10 +127,7 @@ def _hipotecas_de(propiedad, costes):
 
 
 def _anio_elegido(request):
-    try:
-        return int(request.GET.get('anio'))
-    except (TypeError, ValueError):
-        return date.today().year
+    return anio_valido(request.GET.get('anio'))
 
 
 def _decimal_o_none(texto, campo=''):

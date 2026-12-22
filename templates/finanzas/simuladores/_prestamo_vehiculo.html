@@ -324,8 +324,8 @@ que sí. Ahora el veredicto y el precio máximo salen de las mismas reglas.
     var D = JSON.parse(document.getElementById('sim-data').textContent);
     var ALMACEN = 'treasure:sim-vehiculo-prestamo:v2';
     var $ = function (id) { return document.getElementById(id); };
-    var fmt = function (n) { return Math.round(n || 0).toLocaleString('es-ES') + ' €'; };
-    var pct = function (n) { return isFinite(n) ? n.toLocaleString('es-ES', {maximumFractionDigits: 1}) + ' %' : '—'; };
+    var fmt = function (n) { return Math.round(n || 0).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; };
+    var pct = function (n) { return isFinite(n) ? n.toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + ' %' : '—'; };
     function esc(t) { var s = document.createElement('span'); s.textContent = t == null ? '' : String(t); return s.innerHTML; }
 
     var FUENTES = D.fuentes || {presupuesto: {clave: 'presupuesto', etiqueta: 'Presupuesto', detalle: '', disponible: true,
@@ -509,7 +509,7 @@ que sí. Ahora el veredicto y el precio máximo salen de las mismas reglas.
         var e = entradaMotor(S.precio, usoMes);
         var r = P.evaluar(e);
 
-        $('pv-lbl-km').textContent = S.km.toLocaleString('es-ES') + ' km';
+        $('pv-lbl-km').textContent = S.km.toLocaleString('es-ES', {useGrouping: 'always'}) + ' km';
         $('pv-lbl-entrada').textContent = S.entrada + ' % · ' + fmt(r.entrada_propia) +
             (r.entrada_venta ? ' + ' + fmt(r.entrada_venta) + ' de la venta' : '');
 
@@ -534,7 +534,7 @@ que sí. Ahora el veredicto y el precio máximo salen de las mismas reglas.
             resumen.hidden = true;
         }
         $('pv-lbl-tin').textContent = pct(S.tin);
-        $('pv-lbl-plazo').textContent = S.plazo + ' meses (' + (S.plazo / 12).toLocaleString('es-ES', {maximumFractionDigits: 1}) + ' años)';
+        $('pv-lbl-plazo').textContent = S.plazo + ' meses (' + (S.plazo / 12).toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + ' años)';
         $('pv-lbl-max').textContent = S.max + ' % · ' + fmt(f.ingresos * S.max / 100) + '/mes';
         var motor = P.consejoPropulsion(S.km, S.carga);
         $('pv-consejo-motor').innerHTML = (motor.rec !== S.propulsion ? '<strong>Para tu uso encaja mejor: ' + P.PROPULSIONES[motor.rec].nombre.toLowerCase() + '.</strong> ' : '') + motor.texto;
@@ -599,7 +599,7 @@ que sí. Ahora el veredicto y el precio máximo salen de las mismas reglas.
         $('pv-techo-lim').textContent = fmt(techo.limite);
         $('pv-techo-sub').textContent = (S.contado ? 'Al contado' : 'Con ' + S.entrada + ' % de entrada, ' + S.plazo + ' meses al ' + pct(S.tin)) +
             ', tu límite de cuota del ' + S.max + ' % y los costes de uso de un ' + P.PROPULSIONES[S.propulsion].nombre.toLowerCase() +
-            ' con ' + S.km.toLocaleString('es-ES') + ' km/año. Cambia cualquiera de ellos y se recalcula.';
+            ' con ' + S.km.toLocaleString('es-ES', {useGrouping: 'always'}) + ' km/año. Cambia cualquiera de ellos y se recalcula.';
         if (!techo.recomendado || !techo.limite) {
             // Ni el coche más barato pasa: se dice qué regla lo impide, que es
             // lo que hay que cambiar (vender el otro coche, reducir deudas…).

@@ -13,7 +13,6 @@ Flujo:
   6. KPIs y transferencias
 """
 from decimal import Decimal
-from datetime import date
 import datetime
 
 from .models import (
@@ -24,10 +23,79 @@ from .fiscal import calcular_neto_anual
 
 
 # ---------------------------------------------------------------------------
+# Datos del hogar, leídos una sola vez
+# ---------------------------------------------------------------------------
+
+class DatosReparto:
+    """Todo lo que el motor necesita de la base de datos, cargado UNA vez.
+
+    Calcular un mes son unas pocas consultas; calcular un año eran doce veces
+    esas consultas para leer exactamente lo mismo, porque lo único que cambia
+    de un mes a otro son los ajustes declarados. Quien recorre varios meses
+    crea este objeto y se lo pasa a `calcular_flujos`; quien pide uno solo no
+    tiene que saber que existe.
+
+    Es una foto del momento en que se crea: no se guarda entre peticiones ni
+    se reutiliza después de escribir en la base de datos."""
+
+    def __init__(self, hogar):
+        self.hogar = hogar
+        self.miembros = list(hogar.miembros.select_related('user'))
+
+        partidas = list(
+            PartidaGasto.objects.filter(hogar=hogar, activo=True)
+            .select_related('categoria', 'responsable', 'fondo_asignado')
+        )
+        # Los puntuales no son gasto del mes: suman al aporte a la reserva de
+        # los anuales en los meses que se aparta para ellos (PASO 4).
+        self.partidas = [p for p in partidas if p.periodicidad != 'puntual']
+        self.puntuales = [p for p in partidas if p.periodicidad == 'puntual']
+
+        self.reglas = list(
+            ReglaReparto.objects.filter(hogar=hogar, activo=True)
+            .select_related('fondo', 'usuario').order_by('orden')
+        )
+        self.fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True))
+        self.subsobres = list(
+            SubsobreFondo.objects.filter(fondo__hogar=hogar, activo=True)
+            .select_related('fondo', 'fondo_destino')
+            .prefetch_related('partidas_vinculadas')
+        )
+        # Los techos del presupuesto por bloque, UNA vez para todos los
+        # subsobres: los que siguen a un bloque preguntan por aquí.
+        from . import presupuesto
+        self.limites_bloque = (
+            presupuesto.por_bloque(hogar, partidas=self.partidas) if self.subsobres else {}
+        )
+
+        self._fuentes = {}
+        for f in FuenteIngreso.objects.filter(hogar=hogar, activo=True):
+            self._fuentes.setdefault(f.usuario_id, []).append(f)
+        self._ajustes = {}
+
+    def fuentes_de(self, user_id, en_reparto=None):
+        fuentes = self._fuentes.get(user_id, [])
+        if en_reparto is None:
+            return fuentes
+        return [f for f in fuentes if f.incluir_en_distribucion == en_reparto]
+
+    def ajuste(self, fuente, mes, anio):
+        """Lo declarado en una fuente para un mes, o None."""
+        if anio not in self._ajustes:
+            self._ajustes[anio] = {
+                (a.fuente_id, a.mes): a
+                for a in AjusteIngresoMensual.objects.filter(
+                    fuente__hogar=self.hogar, **{'año': anio}
+                )
+            }
+        return self._ajustes[anio].get((fuente.id, mes))
+
+
+# ---------------------------------------------------------------------------
 # Helpers de ingreso
 # ---------------------------------------------------------------------------
 
-def _neto_fuente_mes(f, mes, anio, usar_ajuste=True):
+def _neto_fuente_mes(f, mes, anio, usar_ajuste=True, datos=None):
     bruto_anual = f.importe_anual_bruto
     estimado_anual = f.importe_anual_estimado
 
@@ -39,9 +107,14 @@ def _neto_fuente_mes(f, mes, anio, usar_ajuste=True):
 
     pond = round(estimado_anual * ratio / Decimal('12'), 2)
 
-    ajuste = AjusteIngresoMensual.objects.filter(
-        fuente=f, mes=mes, **{'año': anio}
-    ).first() if usar_ajuste else None
+    ajuste = None
+    if usar_ajuste:
+        if datos is not None:
+            ajuste = datos.ajuste(f, mes, anio)
+        else:
+            ajuste = AjusteIngresoMensual.objects.filter(
+                fuente=f, mes=mes, **{'año': anio}
+            ).first()
     if ajuste and ajuste.importe_real is not None:
         return ajuste.importe_real, pond, True
 
@@ -92,40 +165,26 @@ def clasificar_salud(tasa):
     return 'rojo', 'Gastas más de lo que ingresas'
 
 
-def calcular_flujos(hogar, mes=None, anio=None):
+def calcular_flujos(hogar, mes=None, anio=None, datos=None):
+    """El reparto de un mes. `datos` es un `DatosReparto` ya cargado, para no
+    volver a leer lo mismo cuando se recorren varios meses."""
     hoy = datetime.date.today()
     mes = mes or hoy.month
     anio = anio or hoy.year
 
-    miembros = hogar.miembros.select_related('user').all()
-    # Los puntuales no son gasto del mes: suman al aporte a la reserva de los
-    # anuales en los meses que se aparta para ellos (PASO 4).
-    partidas = PartidaGasto.objects.filter(
-        hogar=hogar, activo=True
-    ).exclude(periodicidad='puntual').select_related('categoria', 'responsable', 'fondo_asignado')
-    reglas_qs = ReglaReparto.objects.filter(
-        hogar=hogar, activo=True
-    ).select_related('fondo', 'usuario').order_by('orden')
-    reglas = [r for r in reglas_qs if r.solo_mes is None or r.solo_mes == mes]
-    fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True))
-
+    datos = datos or DatosReparto(hogar)
+    miembros = datos.miembros
+    partidas = datos.partidas
+    fondos = datos.fondos
+    reglas = [r for r in datos.reglas if r.solo_mes is None or r.solo_mes == mes]
     # Subsobres: filtrar por solo_mes igual que las reglas
-    subsobres_qs = SubsobreFondo.objects.filter(
-        fondo__hogar=hogar, activo=True
-    ).select_related('fondo', 'fondo_destino')
-    subsobres = [s for s in subsobres_qs if s.solo_mes is None or s.solo_mes == mes]
-    # Los techos del presupuesto por bloque, UNA vez para todos los subsobres:
-    # los que siguen a un bloque preguntan por aquí en vez de consultar cada uno.
-    from . import presupuesto
-    limites_bloque = presupuesto.por_bloque(hogar) if subsobres else {}
+    subsobres = [s for s in datos.subsobres if s.solo_mes is None or s.solo_mes == mes]
+    limites_bloque = datos.limites_bloque
 
     # Los gastos puntuales planificados (la boda de abril): no son gasto, pero
     # mientras se aparta para ellos el aporte a la reserva de los anuales sube
     # su cuota. El movimiento que sigue al bloque de anuales la recoge sola.
-    puntuales = [
-        p for p in PartidaGasto.objects.filter(hogar=hogar, activo=True, periodicidad='puntual')
-        if p.ahorra_en(anio, mes)
-    ]
+    puntuales = [p for p in datos.puntuales if p.ahorra_en(anio, mes)]
     aporte_puntuales = sum((p.importe_mensual for p in puntuales), Decimal('0'))
     if aporte_puntuales and subsobres:
         limites_bloque = dict(limites_bloque)
@@ -153,9 +212,7 @@ def calcular_flujos(hogar, mes=None, anio=None):
         # Las fuentes marcadas como fuera del reparto siguen declaradas (total
         # anual, IRPF, informes), pero no son dinero que el hogar distribuya:
         # no entran aquí ni en la proporción con la que se cubren los gastos.
-        fuentes = FuenteIngreso.objects.filter(
-            usuario=m.user, hogar=hogar, activo=True, incluir_en_distribucion=True,
-        )
+        fuentes = datos.fuentes_de(m.user_id, en_reparto=True)
         ing_base = Decimal('0')
         ing_pond = Decimal('0')
         ing_base_puro = Decimal('0')
@@ -164,7 +221,7 @@ def calcular_flujos(hogar, mes=None, anio=None):
         por_fuente = []
 
         for f in fuentes:
-            b, p, tiene_ajuste = _neto_fuente_mes(f, mes, anio)
+            b, p, tiene_ajuste = _neto_fuente_mes(f, mes, anio, datos=datos)
             if f.propiedad_id:
                 a_decidir.append({
                     'id': f.id, 'fuente': f.nombre, 'uid': m.user.id,
@@ -197,11 +254,9 @@ def calcular_flujos(hogar, mes=None, anio=None):
         # en «lo que entra» y en el ahorro del mes, y es en el último paso
         # (las transferencias) donde se decide si se reparte o se queda aparte.
         fuera_miembro = []
-        for f in FuenteIngreso.objects.filter(
-            usuario=m.user, hogar=hogar, activo=True, incluir_en_distribucion=False,
-        ):
+        for f in datos.fuentes_de(m.user_id, en_reparto=False):
             base, _ = _neto_fuente_base(f)
-            del_mes, _, declarado = _neto_fuente_mes(f, mes, anio)
+            del_mes, _, declarado = _neto_fuente_mes(f, mes, anio, datos=datos)
             item = {
                 'id': f.id,
                 'fuente': f.nombre,
@@ -724,7 +779,7 @@ def calcular_flujos(hogar, mes=None, anio=None):
 # Resumen anual
 # ---------------------------------------------------------------------------
 
-def ahorro_esperado(hogar, anio=None):
+def ahorro_esperado(hogar, anio=None, datos=None):
     """Lo que el hogar debería ahorrar: ingresos menos gastos, en dos plazos.
 
     Se dan las dos cifras porque no dicen lo mismo:
@@ -737,27 +792,25 @@ def ahorro_esperado(hogar, anio=None):
       imagen falsa de lo que se ahorra cada mes; pero es dinero del año y sí
       cuenta en el total.
     """
-    from .models import PartidaGasto
-
-    anio = anio or date.today().year
-    miembros = hogar.miembros.select_related('user').all()
+    anio = anio or datetime.date.today().year
+    datos = datos or DatosReparto(hogar)
 
     mensual_ingresos = Decimal('0')
     anual_ingresos = Decimal('0')
     extras = Decimal('0')
-    for m in miembros:
-        for f in FuenteIngreso.objects.filter(usuario=m.user, hogar=hogar, activo=True):
+    for m in datos.miembros:
+        for f in datos.fuentes_de(m.user_id):
             base, _ = _neto_fuente_base(f)
             mensual_ingresos += base
             # El anual se suma mes a mes con el mismo motor que usa el reparto:
             # así las pagas extra y los ingresos periódicos caen donde tocan.
             del_anio = sum(
-                (_neto_fuente_mes(f, mes, anio)[0] for mes in range(1, 13)), Decimal('0'),
+                (_neto_fuente_mes(f, mes, anio, datos=datos)[0] for mes in range(1, 13)), Decimal('0'),
             )
             anual_ingresos += del_anio
             extras += del_anio - base * 12
 
-    partidas = PartidaGasto.objects.filter(hogar=hogar, activo=True).exclude(periodicidad='puntual')
+    partidas = datos.partidas
     mensual_gastos = sum((p.importe_mensual for p in partidas), Decimal('0'))
     anual_gastos = sum((p.importe_anual for p in partidas), Decimal('0'))
 
@@ -782,11 +835,12 @@ def calcular_resumen_anual(hogar, anio=None):
         'total_libre': Decimal('0'),
     }
 
-    from .cierres import flujo_del_mes
+    from .cierres import flujos_del_anio
 
+    # Los meses ya cerrados se leen de su cierre, no se recalculan.
+    flujos = flujos_del_anio(hogar, anio)
     for mes in range(1, 13):
-        # Los meses ya cerrados se leen de su cierre, no se recalculan.
-        d = flujo_del_mes(hogar, mes, anio)
+        d = flujos[mes]
         resumen['meses'].append({
             'mes': mes, 'nombre': _nombre_mes(mes),
             'ingresos': d['ingreso_base_hogar'],

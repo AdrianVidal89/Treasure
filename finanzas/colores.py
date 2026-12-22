@@ -10,15 +10,15 @@ _HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
 
 # Valores del tema claro (static/css/main.css).
 TOKENS_HEX = {
-    'var(--success)': '#2d6a4f',
-    'var(--info)': '#2c5f7a',
-    'var(--primary-color)': '#1b4332',
-    'var(--danger)': '#b4442e',
-    'var(--warning)': '#b7791f',
+    'var(--success)': '#0b7a55',
+    'var(--info)': '#0f6f8f',
+    'var(--primary-color)': '#2b4fd0',
+    'var(--danger)': '#c22f3f',
+    'var(--warning)': '#96620a',
 }
 
 
-def color_valido(valor, defecto='#2d6a4f'):
+def color_valido(valor, defecto='#2b4fd0'):
     """Devuelve un hex #rrggbb válido; si no se puede, `defecto`."""
     valor = (valor or '').strip()
     if _HEX.match(valor):

@@ -8,6 +8,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.utils import timezone
@@ -162,6 +163,7 @@ def editar_hogar(request, hogar_id):
 
 
 @login_required
+@require_POST
 def eliminar_miembro(request, profile_id):
     profile = getattr(request.user, 'userprofile', None)
     if not request.user.is_superuser and (not profile or not profile.es_admin):

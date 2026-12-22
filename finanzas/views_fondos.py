@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.shortcuts import render, redirect, get_object_or_404
 
 from .models import FondoFamiliar, PartidaGasto, Inversion
@@ -180,6 +181,7 @@ def editar_fondo(request, fondo_id):
 
 
 @login_required
+@require_POST
 def eliminar_fondo(request, fondo_id):
     profile, hogar = _get_hogar_o_redirect(request)
     if not hogar:
@@ -222,6 +224,7 @@ def asignar_gastos_fondo(request, fondo_id):
 
 
 @login_required
+@require_POST
 def desasignar_gasto_fondo(request, partida_id):
     profile, hogar = _get_hogar_o_redirect(request)
     if not hogar:

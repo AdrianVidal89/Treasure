@@ -16,6 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from . import costes_activo
 from .parsing import parse_decimal
+from .peticion import anio_valido
 from .models import PartidaGasto, Vehiculo
 
 
@@ -28,11 +29,8 @@ def _get_hogar(request):
 
 def _anio_elegido(request, fichas_anios):
     """Año que se está mirando: el de la URL, o el último con datos, o el actual."""
-    try:
-        return int(request.GET.get('anio'))
-    except (TypeError, ValueError):
-        pass
-    return fichas_anios[0] if fichas_anios else date.today().year
+    ultimo = fichas_anios[0] if fichas_anios else date.today().year
+    return anio_valido(request.GET.get('anio'), ultimo)
 
 
 @login_required
@@ -125,7 +123,7 @@ def guardar_vehiculo(request, vehiculo_id=None):
     vehiculo.fecha_compra = request.POST.get('fecha_compra') or None
     vehiculo.precio_compra = parse_decimal(request.POST.get('precio_compra'))
     vehiculo.valor_actual = parse_decimal(request.POST.get('valor_actual'))
-    vehiculo.color = (request.POST.get('color') or '#2c5f7a')[:7]
+    vehiculo.color = (request.POST.get('color') or '#2f6fe0')[:7]
     vehiculo.notas = (request.POST.get('notas') or '').strip()[:300]
     vehiculo.save()
 

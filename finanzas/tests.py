@@ -3793,8 +3793,12 @@ class MovimientoEntreFondosQueSigueAlPresupuestoTests(TestCase):
         self.movimiento(bloque='anual')
         self.movimiento(nombre='Inversion', importe_manual=Decimal('200'))
 
+        # Un mes que nunca esté cerrado: los cerrados se enseñan desde su foto,
+        # y con una fecha fija este test caducaba al pasar octubre de 2026.
+        import datetime
         respuesta = self.client.get(
-            reverse('finanzas:vista_distribucion'), {'anio': 2026, 'mes': 10},
+            reverse('finanzas:vista_distribucion'),
+            {'anio': datetime.date.today().year + 1, 'mes': 10},
         )
         self.assertContains(respuesta, 'cascada-auto')
         self.assertContains(respuesta, 'NO cambia al tocar el presupuesto')
@@ -5939,11 +5943,11 @@ class ColorValidoTests(TestCase):
 
     def test_token_css_se_traduce(self):
         from finanzas.colores import color_valido
-        self.assertEqual(color_valido('var(--success)'), '#2d6a4f')
+        self.assertEqual(color_valido('var(--success)'), '#0b7a55')
 
     def test_basura_usa_defecto(self):
         from finanzas.colores import color_valido
-        self.assertEqual(color_valido('rojo chillón'), '#2d6a4f')
+        self.assertEqual(color_valido('rojo chillón'), '#2b4fd0')
         self.assertEqual(color_valido(None, '#a259ff'), '#a259ff')
 
 

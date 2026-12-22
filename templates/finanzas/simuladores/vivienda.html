@@ -405,7 +405,7 @@
 .hip-sugerencia { background: color-mix(in srgb, var(--success) 8%, transparent); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent); }
 .hip-sugerencia button {
     margin-top: 8px; border: none; cursor: pointer; font-family: inherit; font-weight: 700; font-size: 0.8rem;
-    padding: 7px 12px; border-radius: 8px; background: var(--success); color: var(--on-primary, #fff);
+    padding: 7px 12px; border-radius: 8px; background: var(--success); color: var(--on-primary);
 }
 /* El techo teórico: plegado, pequeño y al final. Referencia, no consejo. */
 .techo-teorico { margin: 4px 0 24px; padding: 10px 16px; border: 1px dashed var(--border-strong); border-radius: 12px; color: var(--muted); }
@@ -435,7 +435,7 @@
 .ctx-item .lbl { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .ctx-item .val { font-size: 1.3rem; font-size: clamp(0.95rem, 14cqi, 1.3rem); font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .ctx-sub { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
-.ctx-fecha { font-size: 0.72rem; color: var(--border-strong); text-align: right; margin-top: 10px; }
+.ctx-fecha { font-size: 0.72rem; color: var(--muted); text-align: right; margin-top: 10px; }
 
 .ctrl { margin-bottom: 18px; }
 .ctrl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
@@ -574,8 +574,8 @@ let baseMode = 'ingresos';
 let modalidad = 'fijo';
 
 const $ = function (id) { return document.getElementById(id); };
-const fmt = function (n) { return '€' + Math.round(n).toLocaleString('es-ES'); };
-const pct = function (n) { return n.toLocaleString('es-ES', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%'; };
+const fmt = function (n) { return Math.round(n).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; };
+const pct = function (n) { return n.toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: 1, maximumFractionDigits: 1}) + '%'; };
 
 // ── Arranque: rellenar lo que viene del servidor ────────────────────────────
 (function inicializar() {

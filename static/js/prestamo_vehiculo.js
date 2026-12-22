@@ -143,8 +143,8 @@ function evaluar(e) {
     const regla = function (clave, titulo, estado, detalle) {
         r.reglas.push({clave: clave, titulo: titulo, estado: estado, detalle: detalle});
     };
-    const f = function (v) { return Math.round(v).toLocaleString('es-ES') + ' €'; };
-    const p = function (v) { return isFinite(v) ? v.toLocaleString('es-ES', {maximumFractionDigits: 1}) + ' %' : '—'; };
+    const f = function (v) { return Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; };
+    const p = function (v) { return isFinite(v) ? v.toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + ' %' : '—'; };
     const maxPct = num(e.max_pct);
 
     if (!(I > 0)) {
@@ -251,7 +251,7 @@ function consejoPropulsion(kmAnuales, cargaEnCasa) {
 /* Consejos para ESTE caso, de más a menos importante. */
 function consejos(e, r) {
     const c = [];
-    const f = function (v) { return Math.round(v).toLocaleString('es-ES') + ' €'; };
+    const f = function (v) { return Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; };
     if (!e.contado && r.capital - r.necesario - r.colchon >= r.prestamo && r.prestamo > 0) {
         c.push('Tienes para pagarlo al contado y seguir con el colchón intacto: te ahorrarías ' + f(r.intereses) + ' de intereses.');
     }

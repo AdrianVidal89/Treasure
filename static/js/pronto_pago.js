@@ -25,7 +25,7 @@ function eur(v, dec) {
 }
 function pct(v) {
     return v === null || v === undefined ? '—' :
-        v.toLocaleString('es-ES', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' %';
+        v.toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' %';
 }
 function fechaTxt(iso) {
     if (!iso) return '—';

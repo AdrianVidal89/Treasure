@@ -7,7 +7,7 @@
 
 {% block content %}
 <div class="login-container">
-    <img src="{% static 'img/logo_treasure_4.png' %}" alt="Treasure Logo" class="logo">
+    <div class="login-marca"><img src="{% static 'img/treasure.svg' %}" alt="" width="52" height="52"><span>Treasure</span></div>
     
     <h1>Accede a tu cuenta</h1>
     <p class="sub-heading">
@@ -22,13 +22,13 @@
 
         <div class="form-group">
             <label for="username">Usuario</label>
-            <input type="text" name="username" id="username" required autocapitalize="none" autocorrect="off" spellcheck="false">
+            <input type="text" name="username" id="username" required autofocus autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
         </div>
 
         <div class="form-group">
             <label for="password">Contraseña</label>
-            <input type="password" name="password" id="password" required>
-            <a href="#" class="forgot-password">¿Has olvidado tu contraseña?</a>
+            <input type="password" name="password" id="password" required autocomplete="current-password">
+            <small class="login-ayuda">¿La has olvidado? Quien administra Treasure puede ponerte otra.</small>
         </div>
 
         <button type="submit" class="btn btn-primary">Acceder</button>

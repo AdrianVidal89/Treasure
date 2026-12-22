@@ -47,21 +47,23 @@ def _declarado(partida, anual):
     return partida.importe_anual if anual else partida.importe_mensual
 
 
-def por_categoria(hogar, solo_mensuales=False, anual=False):
+def por_categoria(hogar, solo_mensuales=False, anual=False, partidas=None):
     """{categoria_id: importe declarado}, al mes o —con `anual`— al año.
 
     Las partidas declaradas para el bloque entero no aportan a ninguna
     categoría: precisamente existen porque el usuario NO sabe en qué categorías
     se va a repartir ese dinero.
     """
+    if partidas is None:
+        partidas = _partidas(hogar, solo_mensuales)
     totales = defaultdict(lambda: Decimal('0'))
-    for p in _partidas(hogar, solo_mensuales):
+    for p in partidas:
         if p.categoria_id:
             totales[p.categoria_id] += _declarado(p, anual)
     return dict(totales)
 
 
-def por_bloque(hogar, solo_mensuales=False, anual=False):
+def por_bloque(hogar, solo_mensuales=False, anual=False, partidas=None):
     """{tipo de bloque: importe declarado}, al mes o —con `anual`— al año.
 
     Cuando el bloque tiene un presupuesto propio declarado, ESE es su techo y no
@@ -71,10 +73,15 @@ def por_bloque(hogar, solo_mensuales=False, anual=False):
 
     Sin presupuesto de bloque declarado se comporta como siempre: el techo es la
     suma de lo declarado en sus categorías.
+
+    `partidas` evita la consulta si quien llama ya las tiene cargadas (activas
+    y sin las puntuales).
     """
+    if partidas is None:
+        partidas = _partidas(hogar, solo_mensuales)
     de_bloque = defaultdict(lambda: Decimal('0'))
     de_categorias = defaultdict(lambda: Decimal('0'))
-    for p in _partidas(hogar, solo_mensuales):
+    for p in partidas:
         tipo = p.tipo_bloque
         if not tipo:
             continue
@@ -89,11 +96,11 @@ def por_bloque(hogar, solo_mensuales=False, anual=False):
     }
 
 
-def techo_de_bloque(hogar):
+def techo_de_bloque(hogar, partidas=None):
     """Solo los bloques con un techo propio declarado, para poder decir en la
     pantalla que ese límite es del bloque y no la suma de sus categorías."""
     totales = defaultdict(lambda: Decimal('0'))
-    for p in _partidas(hogar):
+    for p in (_partidas(hogar) if partidas is None else partidas):
         if p.es_del_bloque and p.tipo_bloque:
             totales[p.tipo_bloque] += p.importe_mensual
     return dict(totales)

@@ -7,7 +7,7 @@
 <style>
 .inv-wrap { padding: 24px; max-width: 1100px; margin: 0 auto; }
 .inv-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; flex-wrap: wrap; gap: 12px; }
-.inv-header h1 { color: var(--primary-color); text-shadow: none; margin: 0; font-size: 1.6rem; }
+.inv-header h1 { color: var(--text-color); text-shadow: none; margin: 0; font-size: 1.6rem; }
 
 /* KPIs */
 .inv-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
@@ -64,6 +64,16 @@
 .hist-table td { padding: 9px 12px; border-bottom: 1px solid var(--dark-bg); }
 .hist-table td.right { text-align: right; }
 .hist-table tr:last-child td { border-bottom: none; }
+.hist-table .h-fecha, .hist-table .h-com { color: var(--muted); }
+.hist-table .h-uds, .hist-table .h-precio { color: var(--text-color); }
+.hist-table .h-coste { color: var(--warning); font-weight: 600; }
+.hist-table .h-nada { color: var(--border-strong); font-size: 0.75rem; }
+.hist-table .badge-cartera { margin-left: 0; }
+.hist-table .h-edit a { font-size: 0.72rem; color: var(--muted); white-space: nowrap; text-decoration: none; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 6px; }
+.hist-table .h-edit a:hover { color: var(--primary-color); border-color: var(--primary-color); }
+.mov-tipo { --tono: var(--warning); font-size: 0.72rem; padding: 2px 8px; border-radius: 20px; font-weight: 600; white-space: nowrap; color: var(--tono); background: color-mix(in srgb, var(--tono) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tono) 27%, transparent); }
+.mov-tipo.compra { --tono: var(--success); }
+.mov-tipo.venta { --tono: var(--danger); }
 .hist-empty { color: var(--muted); font-style: italic; font-size: 0.82rem; padding: 8px 0; }
 
 /* Chevron */
@@ -463,69 +473,11 @@
                                 </thead>
                                 <tbody>
                                     {% for m in item.movimientos %}
-                                    <tr>
-                                        <td class="h-fecha" style="color: var(--muted);">{{ m.fecha }}</td>
-                                        <td class="h-tipo">
-                                            {% if m.tipo == 'COMPRA' %}
-                                                <span style="font-size:0.72rem; padding:2px 8px;
-                                                             border-radius:20px; font-weight:600;
-                                                             background:color-mix(in srgb, var(--success) 12%, transparent);
-                                                             color:var(--success);
-                                                             border:1px solid color-mix(in srgb, var(--success) 27%, transparent);">
-                                                    ▲ Compra
-                                                </span>
-                                            {% elif m.tipo == 'VENTA' %}
-                                                <span style="font-size:0.72rem; padding:2px 8px;
-                                                             border-radius:20px; font-weight:600;
-                                                             background:color-mix(in srgb, var(--danger) 12%, transparent);
-                                                             color:var(--danger);
-                                                             border:1px solid color-mix(in srgb, var(--danger) 27%, transparent);">
-                                                    ▼ Venta
-                                                </span>
-                                            {% else %}
-                                                <span style="font-size:0.72rem; padding:2px 8px;
-                                                             border-radius:20px; font-weight:600;
-                                                             background:color-mix(in srgb, var(--warning) 12%, transparent);
-                                                             color:var(--warning);
-                                                             border:1px solid color-mix(in srgb, var(--warning) 27%, transparent);">
-                                                    Div.
-                                                </span>
-                                            {% endif %}
-                                        </td>
-                                        <td class="h-cartera">
-                                            {% if m.grupo_nombre %}
-                                            <span class="badge-cartera" style="margin-left:0; background: {{ m.grupo_color }};">
-                                                {{ m.grupo_nombre }}
-                                            </span>
-                                            {% else %}
-                                            <span style="color: var(--border-strong); font-size:0.75rem;">—</span>
-                                            {% endif %}
-                                        </td>
-                                        <td class="right h-uds" data-label="Unidades" style="color: var(--text-color);">
-                                            {{ m.cantidad|floatformat:4 }}
-                                        </td>
-                                        <td class="right h-precio" data-label="Precio/ud." style="color: var(--text-color);">
-                                            {{ m.precio_unitario|floatformat:4 }} {{ item.inv.moneda }}
-                                        </td>
-                                        <td class="right h-com" data-label="Comisión" style="color: var(--muted);">
-                                            {% if m.comision > 0 %}
-                                                {{ m.comision|euro:2 }}
-                                            {% else %}
-                                                —
-                                            {% endif %}
-                                        </td>
-                                        <td class="right h-coste" style="color: var(--warning); font-weight: 600;">
-                                            {{ m.coste_total|euro:2 }}
-                                        </td>
-                                        <td class="h-edit">
-                                            <a href="{% url 'finanzas:editar_movimiento' m.id %}"
-                                               onclick="event.stopPropagation()"
-                                               title="Editar movimiento / asignar cartera"
-                                               style="font-size:0.72rem; color:var(--muted); white-space:nowrap;
-                                                      text-decoration:none; padding:3px 10px;
-                                                      border:1px solid var(--border-strong); border-radius:6px;">✏️ Editar</a>
-                                        </td>
-                                    </tr>
+<tr><td class="h-fecha">{{ m.fecha }}</td><td class="h-tipo">{% if m.tipo == 'COMPRA' %}<span class="mov-tipo compra">▲ Compra</span>{% elif m.tipo == 'VENTA' %}<span class="mov-tipo venta">▼ Venta</span>{% else %}<span class="mov-tipo">Div.</span>{% endif %}</td>
+<td class="h-cartera">{% if m.grupo_nombre %}<span class="badge-cartera" style="background:{{ m.grupo_color }}">{{ m.grupo_nombre }}</span>{% else %}<span class="h-nada">—</span>{% endif %}</td>
+<td class="right h-uds" data-label="Unidades">{{ m.cantidad|floatformat:4 }}</td><td class="right h-precio" data-label="Precio/ud.">{{ m.precio_unitario|floatformat:4 }} {{ item.inv.moneda }}</td>
+<td class="right h-com" data-label="Comisión">{% if m.comision > 0 %}{{ m.comision|euro:2 }}{% else %}—{% endif %}</td><td class="right h-coste">{{ m.coste_total|euro:2 }}</td>
+<td class="h-edit"><a href="{% url 'finanzas:editar_movimiento' m.id %}" title="Editar movimiento / asignar cartera">Editar</a></td></tr>
                                     {% endfor %}
                                 </tbody>
                             </table>
@@ -543,7 +495,7 @@
                                     <span style="color: var(--muted);">
                                         Capital invertido:
                                         <strong style="color: var(--text-color);">
-                                            {{ item.inv.valor_aportado|euro:2 }}
+                                            {{ item.aportado|euro:2 }}
                                         </strong>
                                     </span>
                                     <span style="color: var(--muted);">
@@ -660,7 +612,7 @@
                 {% else %}
                 <div class="dep-metric">
                     <span class="l">Aportado</span>
-                    <span class="v">{{ item.inv.valor_aportado|euro:2 }}</span>
+                    <span class="v">{{ item.aportado|euro:2 }}</span>
                 </div>
                 <div class="dep-metric">
                     <span class="l">Movimientos</span>
@@ -741,7 +693,7 @@ document.addEventListener('DOMContentLoaded', updateBulkBar);
         return e;
     }
     function euro(v, dec) {
-        return '€' + v.toLocaleString('es-ES', {minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0});
+        return v.toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0}) + ' €';
     }
     function signo(v) { return v >= 0 ? '+' : '−'; }
     function parseISO(s) { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }

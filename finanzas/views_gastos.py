@@ -1,7 +1,8 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib import messages
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.http import Http404, JsonResponse
 from decimal import Decimal
 from collections import defaultdict
@@ -138,7 +139,11 @@ def listar_gastos(request):
     # presupuestarse aquí.
     categorias = CategoriaGasto.objects.filter(
         hogar=hogar, activo=True, tipo__in=TIPOS_GASTO,
-    ).prefetch_related('partidas')
+    ).prefetch_related(Prefetch(
+        'partidas', to_attr='partidas_activas',
+        queryset=PartidaGasto.objects.filter(activo=True)
+        .exclude(periodicidad='puntual').select_related('responsable'),
+    ))
 
     gastos_fijos = []
     gastos_anuales = []
@@ -174,11 +179,9 @@ def listar_gastos(request):
         }))
 
     for cat in categorias:
-        # Se evalúa UNA vez: antes, el exists() y el count() sobre el mismo
-        # queryset eran dos consultas más por categoría.
-        partidas = list(
-            cat.partidas.filter(activo=True).exclude(periodicidad='puntual').select_related('responsable')
-        )
+        partidas = cat.partidas_activas
+        for p in partidas:
+            p.categoria = cat  # ya la tenemos: que nadie vuelva a pedirla
         if not partidas:
             continue
         entradas.append((cat.tipo, {
@@ -455,6 +458,7 @@ def editar_partida(request, partida_id):
 
 
 @login_required
+@require_POST
 def eliminar_partida(request, partida_id):
     profile = getattr(request.user, 'userprofile', None)
     if not profile or not profile.hogar:

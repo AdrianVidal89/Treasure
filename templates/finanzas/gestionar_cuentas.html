@@ -27,7 +27,7 @@
             </div>
             <div class="cuenta-acciones">
                 <a href="{% url 'finanzas:detalle_tarjeta' tarjeta.id %}" class="btn btn-primary">Modificar</a>
-                <a href="{% url 'finanzas:eliminar_tarjeta' tarjeta.id %}" class="btn btn-danger">Eliminar</a>
+                <button type="button" class="btn btn-danger js-eliminar" data-url="{% url 'finanzas:eliminar_tarjeta' tarjeta.id %}" data-que="la tarjeta" data-nombre="{{ tarjeta.nombre }}">Eliminar</button>
             </div>
         </div>
         {% empty %}
@@ -51,7 +51,7 @@
             </div>
             <div class="cuenta-acciones">
                 <a href="{% url 'finanzas:detalle_cuenta' cuenta.id %}" class="btn btn-primary">Modificar</a>
-                <button class="btn btn-danger" onclick="confirmarEliminacion('{% url 'finanzas:eliminar_cuenta' cuenta.id %}', '{{ cuenta.nombre }}')">Eliminar</button>
+                <button type="button" class="btn btn-danger js-eliminar" data-url="{% url 'finanzas:eliminar_cuenta' cuenta.id %}" data-que="la cuenta" data-nombre="{{ cuenta.nombre }}">Eliminar</button>
             </div>
         </div>
         {% empty %}
@@ -60,38 +60,28 @@
     </div>
 </div>
 
-<!-- Modal de confirmación (sin cambios por ahora) -->
+<!-- Modal de confirmación: borrar va siempre por POST -->
 <div id="confirmModal" class="modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background-color: rgba(0,0,0,0.5); z-index:999;">
     <div class="modal-content" style="background:var(--input-bg); margin: 10% auto; padding: 20px; border: 1px solid var(--border-strong); width: 300px; color: var(--text-color); text-align:center;">
         <p id="modalText">¿Estás seguro de que quieres eliminar esta cuenta?</p>
-        <div style="margin-top: 20px;">
-            <button id="confirmDeleteBtn" class="btn btn-danger">Eliminar</button>
-            <button onclick="cerrarModal()" class="btn btn-secondary">Cancelar</button>
-        </div>
+        <form method="post" id="confirmDeleteForm" style="margin-top: 20px;">{% csrf_token %}
+            <button type="submit" class="btn btn-danger">Eliminar</button>
+            <button type="button" onclick="cerrarModal()" class="btn btn-secondary">Cancelar</button>
+        </form>
     </div>
 </div>
 
 <script>
-    let eliminarUrl = null;
-
-    function confirmarEliminacion(url, nombre) {
-        eliminarUrl = url;
-        document.getElementById('modalText').innerText = `¿Eliminar la cuenta “${nombre}”?`;
-        document.getElementById('confirmModal').style.display = 'block';
-    }
+    document.querySelectorAll('.js-eliminar').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+            document.getElementById('confirmDeleteForm').action = boton.dataset.url;
+            document.getElementById('modalText').textContent = `¿Eliminar ${boton.dataset.que} «${boton.dataset.nombre}»?`;
+            document.getElementById('confirmModal').style.display = 'block';
+        });
+    });
 
     function cerrarModal() {
         document.getElementById('confirmModal').style.display = 'none';
-        eliminarUrl = null;
     }
-
-    document.addEventListener("DOMContentLoaded", function () {
-        const btn = document.getElementById('confirmDeleteBtn');
-        btn.addEventListener('click', function () {
-            if (eliminarUrl) {
-                window.location.href = eliminarUrl;
-            }
-        });
-    });
 </script>
 {% endblock %}

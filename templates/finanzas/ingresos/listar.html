@@ -37,7 +37,7 @@
 
     <!-- POR MIEMBRO -->
     {% for grupo in ingresos_por_miembro %}
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(28,35,33,.06); margin-bottom: 24px;">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(17,26,51,.06); margin-bottom: 24px;">
 
         <!-- Header miembro -->
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px;">
@@ -135,7 +135,7 @@
     {% endfor %}
 
     <!-- Destinos -->
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(28,35,33,.06);">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(17,26,51,.06);">
         <h2 style="color: var(--text-color); font-size: 1rem; margin-top: 0;">Destinos configurados</h2>
         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
             {% for destino in destinos %}
@@ -150,7 +150,7 @@
 
 <!-- MODAL CREAR DESTINO -->
 <div id="modal-destino" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; justify-content: center; align-items: center;">
-    <div style="background: var(--surface); border: 1px solid var(--primary-color); border-radius: 16px; padding: 32px; box-shadow: 0 1px 2px rgba(28,35,33,.06); max-width: 400px; width: 90%;">
+    <div style="background: var(--surface); border: 1px solid var(--primary-color); border-radius: 16px; padding: 32px; box-shadow: 0 1px 2px rgba(17,26,51,.06); max-width: 400px; width: 90%;">
         <h2 style="color: var(--primary-color); margin-top: 0;">Nuevo destino</h2>
         <form method="post" action="{% url 'finanzas:crear_destino' %}">
             {% csrf_token %}

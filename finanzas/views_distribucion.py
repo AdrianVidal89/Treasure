@@ -2,6 +2,7 @@ import datetime
 import json
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.http import JsonResponse
 from decimal import Decimal
@@ -10,7 +11,8 @@ from .models import (
     ReglaReparto, FondoFamiliar, SubsobreFondo,
     FuenteIngreso, AjusteIngresoMensual, PartidaGasto,
 )
-from .distribucion import calcular_flujos, calcular_resumen_anual
+from .distribucion import calcular_resumen_anual
+from .peticion import anio_valido
 from .colores import color_valido
 
 MESES = [
@@ -41,11 +43,11 @@ def vista_distribucion(request):
     hoy = datetime.date.today()
     try:
         mes = int(request.GET.get('mes', hoy.month))
-        anio = int(request.GET.get('anio', hoy.year))
         if not (1 <= mes <= 12):
             mes = hoy.month
     except (ValueError, TypeError):
-        mes, anio = hoy.month, hoy.year
+        mes = hoy.month
+    anio = anio_valido(request.GET.get('anio'))
 
     # Un mes ya cerrado no se recalcula: se lee de su cierre (ver cierres.py).
     from .cierres import flujo_del_mes
@@ -126,12 +128,7 @@ def vista_resumen_anual(request):
     if not hogar:
         return redirect('dashboard')
 
-    hoy = datetime.date.today()
-    try:
-        anio = int(request.GET.get('anio', hoy.year))
-    except (ValueError, TypeError):
-        anio = hoy.year
-
+    anio = anio_valido(request.GET.get('anio'))
     resumen = calcular_resumen_anual(hogar, anio=anio)
     anios = [anio - 1, anio, anio + 1]
 
@@ -308,6 +305,7 @@ def editar_regla(request, regla_id):
 
 
 @login_required
+@require_POST
 def eliminar_regla(request, regla_id):
     profile, hogar = _get_hogar_o_redirect(request)
     if not hogar:
@@ -407,6 +405,7 @@ def crear_subsobres(request, fondo_id):
 
 
 @login_required
+@require_POST
 def eliminar_subsobres(request, subsobres_id):
     profile, hogar = _get_hogar_o_redirect(request)
     if not hogar:

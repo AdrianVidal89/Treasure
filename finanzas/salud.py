@@ -30,7 +30,8 @@ def _pct(parte, total):
     return float(parte) / float(total) * 100 if total else None
 
 
-def indicadores(hogar, liquidez, inversiones, ingreso_mensual, gasto_mensual, tasa_ahorro, hoy=None):
+def indicadores(hogar, liquidez, inversiones, ingreso_mensual, gasto_mensual, tasa_ahorro, hoy=None,
+                propiedades=None):
     from .models import Hipoteca, Propiedad
 
     hoy = hoy or datetime.date.today()
@@ -39,9 +40,12 @@ def indicadores(hogar, liquidez, inversiones, ingreso_mensual, gasto_mensual, ta
     ingreso_mensual = Decimal(str(ingreso_mensual or 0))
     gasto_mensual = Decimal(str(gasto_mensual or 0))
 
-    propiedades = list(Propiedad.objects.filter(hogar=hogar, activo=True))
+    if propiedades is None:
+        propiedades = list(Propiedad.objects.filter(hogar=hogar, activo=True))
     valor_casas = sum((p.valor_actual or _CERO for p in propiedades), _CERO)
-    deuda = sum((p.deuda_hipotecaria or _CERO for p in propiedades), _CERO)
+    # `deuda_actual` y no el campo a mano: con la hipoteca declarada manda el
+    # cuadro de amortización, y el campo se queda en el día en que se tecleó.
+    deuda = sum((p.deuda_actual or _CERO for p in propiedades), _CERO)
     cuotas = sum(
         (_cuota_proxima(h, hoy) for h in Hipoteca.objects.filter(propiedad__hogar=hogar, activa=True)),
         _CERO,
