@@ -541,7 +541,7 @@
             }
             var imp = numero(inImp.value);
             cuota.textContent = (m > 0 && imp > 0)
-                ? '≈ ' + (imp * 12 / m).toLocaleString('es-ES', {maximumFractionDigits: 0}) + ' € al año'
+                ? '≈ ' + (imp * 12 / m).toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 0}) + ' € al año'
                 : '';
             if (titulo) titulo.textContent = plur ? '¿Cuándo toca?' : (plazos ? '¿Cuándo se paga?' : 'Mes del primer pago');
             /* La nota de la cabecera habla de la periodicidad guardada. */
@@ -593,7 +593,7 @@
             if (!(imp > 0) || d.length < 2 || !anio) { cuotaP.textContent = ''; return; }
             var n = (anio * 12 + mes) - (parseInt(d[0], 10) * 12 + parseInt(d[1], 10)) + 1;
             cuotaP.textContent = n > 0
-                ? '≈ ' + (imp / n).toLocaleString('es-ES', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' € al mes durante ' + n + ' mes' + (n === 1 ? '' : 'es')
+                ? '≈ ' + (imp / n).toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' € al mes durante ' + n + ' mes' + (n === 1 ? '' : 'es')
                 : 'el pago es antes de empezar a apartar';
         };
         ['input', 'change'].forEach(function (ev) { fp.addEventListener(ev, calcular); });
@@ -615,7 +615,7 @@
     var NS = 'http://www.w3.org/2000/svg';
 
     function euro(v, dec) {
-        return Number(v).toLocaleString('es-ES', {minimumFractionDigits: dec, maximumFractionDigits: dec}) + ' €';
+        return Number(v).toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: dec, maximumFractionDigits: dec}) + ' €';
     }
     function el(nombre, attrs, padre) {
         var n = document.createElementNS(NS, nombre);

@@ -63,7 +63,7 @@ window.alqGrafico = window.alqGrafico || function (raiz) {
     var tip = raiz.querySelector('.al-tip');
     if (!lienzo || !datos.length) return;
     var NS = 'http://www.w3.org/2000/svg';
-    function euro(v) { return Math.round(v).toLocaleString('es-ES') + ' €'; }
+    function euro(v) { return Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; }
     function el(n, at, padre) {
         var e = document.createElementNS(NS, n);
         Object.keys(at || {}).forEach(function (k) { e.setAttribute(k, at[k]); });

@@ -21,7 +21,11 @@ from django.db.models import Q
 
 from .models import MovimientoBancario
 
-RELACIONADOS = ('categoria', 'partida_conciliada')
+# Lo que cada fila enseña de otras tablas. No va con select_related: un hogar
+# tiene unas decenas de categorías y partidas y miles de movimientos, y el JOIN
+# obligaba a leer y montar la misma categoría una vez por movimiento (era la
+# mitad de lo que tardaba la pantalla). Se lee cada una UNA vez y se comparte.
+RELACIONADOS = ('categoria', 'partida_conciliada', 'vehiculo', 'propiedad')
 # Las relaciones de un movimiento con OTRO movimiento. Con select_related cada
 # fila traía cuatro movimientos de columnas (casi siempre vacías) y el coste de
 # montarlos; el otro movimiento casi siempre está ya en la lista, así que se
@@ -47,6 +51,21 @@ class Precargada(list):
 
     def first(self):
         return self[0] if self else None
+
+
+def enlazar(movimientos):
+    """Pone en cada movimiento su categoría, partida y activo, ya cargados."""
+    for campo in RELACIONADOS:
+        field = MovimientoBancario._meta.get_field(campo)
+        ids = {getattr(m, field.attname) for m in movimientos} - {None}
+        if not ids:
+            continue
+        objetos = field.related_model._base_manager.in_bulk(ids)
+        for m in movimientos:
+            otro = objetos.get(getattr(m, field.attname))
+            if otro is not None:
+                field.set_cached_value(m, otro)
+    return movimientos
 
 
 def precargar(movimientos):
@@ -89,7 +108,7 @@ def precargar(movimientos):
         getattr(m, f'{campo}_id') for m in movimientos for campo in A_OTRO_MOVIMIENTO
     } - set(por_id) - {None}
     fuera = (
-        list(MovimientoBancario.objects.filter(pk__in=faltan).select_related(*RELACIONADOS))
+        enlazar(list(MovimientoBancario.objects.filter(pk__in=faltan)))
         if faltan else []
     )
     for m in fuera:
@@ -110,4 +129,5 @@ def precargar(movimientos):
 
 def cargar(queryset):
     """La lista de movimientos del `queryset`, con todo lo que el panel lee."""
-    return precargar(list(queryset.select_related(*RELACIONADOS)))
+    # `.all()` porque también se le pasa una relación (`extracto.movimientos`).
+    return precargar(enlazar(list(queryset.all())))

@@ -9,6 +9,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect, render
 
 from .informe_hacienda import calcular_informe_ventas
+from .peticion import anio_valido
 
 MESES_ES = [
     '', 'ene', 'feb', 'mar', 'abr', 'may', 'jun',
@@ -44,11 +45,7 @@ def _get_hogar(request):
 
 
 def _anio_de(request):
-    hoy = datetime.date.today()
-    try:
-        return int(request.GET.get('anio', hoy.year))
-    except (ValueError, TypeError):
-        return hoy.year
+    return anio_valido(request.GET.get('anio'))
 
 
 @login_required
@@ -276,7 +273,7 @@ def informe_hacienda_pdf(request):
         title=f'Informe Hacienda {anio}',
     )
     estilos = getSampleStyleSheet()
-    verde = colors.HexColor('#1B4332')
+    verde = colors.HexColor('#2240AD')
     estilo_titulo = ParagraphStyle('titulo', parent=estilos['Title'], textColor=verde, fontSize=18)
     estilo_h2 = ParagraphStyle('h2', parent=estilos['Heading2'], textColor=verde, fontSize=12)
     estilo_normal = ParagraphStyle('cuerpo', parent=estilos['Normal'], fontSize=9, leading=13)
@@ -294,7 +291,7 @@ def informe_hacienda_pdf(request):
         return f"{float(v):.4f}".rstrip('0').rstrip('.')
 
     if informe.get('hay_sin_cobertura'):
-        estilo_aviso = ParagraphStyle('aviso', parent=estilo_normal, textColor=colors.HexColor('#B4442E'))
+        estilo_aviso = ParagraphStyle('aviso', parent=estilo_normal, textColor=colors.HexColor('#C22F3F'))
         elementos.append(Paragraph(
             f"Aviso: {informe['ventas_sin_cobertura']} venta(s) sin compras suficientes "
             "registradas; para esas unidades no consta coste de adquisición, así que su "
@@ -327,7 +324,7 @@ def informe_hacienda_pdf(request):
             ('FONTSIZE', (0, 0), (-1, -1), 8),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('ALIGN', (4, 0), (-1, -1), 'RIGHT'),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor('#F0F3F1')]),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor('#EEF1F9')]),
             ('LINEBELOW', (0, 0), (-1, 0), 0.5, verde),
             ('LINEABOVE', (0, -1), (-1, -1), 0.7, verde),
             ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
@@ -336,7 +333,7 @@ def informe_hacienda_pdf(request):
         ])
         # Colorea ganancias/pérdidas de cada fila.
         for i, v in enumerate(informe['ventas'], start=1):
-            color = colors.HexColor('#2D6A4F') if v['ganancia'] >= 0 else colors.HexColor('#B4442E')
+            color = colors.HexColor('#0B7A55') if v['ganancia'] >= 0 else colors.HexColor('#C22F3F')
             estilo_tabla.add('TEXTCOLOR', (-1, i), (-1, i), color)
         tabla.setStyle(estilo_tabla)
         elementos.append(tabla)
@@ -360,9 +357,9 @@ def informe_hacienda_pdf(request):
             tabla_det = Table(det, colWidths=[26 * mm, 42 * mm, 24 * mm, 30 * mm, 32 * mm])
             tabla_det.setStyle(TableStyle([
                 ('FONTSIZE', (0, 0), (-1, -1), 8),
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F0F3F1')),
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#EEF1F9')),
                 ('ALIGN', (2, 0), (-1, -1), 'RIGHT'),
-                ('LINEBELOW', (0, 0), (-1, 0), 0.3, colors.HexColor('#CDD5CF')),
+                ('LINEBELOW', (0, 0), (-1, 0), 0.3, colors.HexColor('#C8D0E4')),
                 ('TOPPADDING', (0, 0), (-1, -1), 2),
                 ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
             ]))
@@ -412,7 +409,7 @@ def informe_hacienda_pdf(request):
     tabla_resumen.setStyle(TableStyle([
         ('FONTSIZE', (0, 0), (-1, -1), 9),
         ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
-        ('LINEBELOW', (0, 0), (-1, -2), 0.25, colors.HexColor('#CDD5CF')),
+        ('LINEBELOW', (0, 0), (-1, -2), 0.25, colors.HexColor('#C8D0E4')),
         ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
         ('TOPPADDING', (0, 0), (-1, -1), 4),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 4),

@@ -34,7 +34,7 @@ dato de los que había.
 .prop-rent-ver { color:var(--primary-color) !important; font-weight:600; }
 .prop-wrap { max-width: 1040px; margin: 0 auto; padding: 24px 16px; }
 .prop-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; flex-wrap: wrap; gap: 12px; }
-.prop-header h1 { color: var(--primary-color); text-shadow: none; margin: 0; font-size: 1.6rem; }
+.prop-header h1 { color: var(--text-color); text-shadow: none; margin: 0; font-size: 1.6rem; }
 
 .resumen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 32px; }
 @media (max-width: 600px) { .resumen-grid { grid-template-columns: 1fr; } }
@@ -148,11 +148,10 @@ dato de los que había.
 .coste-imputar select { flex:1; min-width:0; background:var(--surface); color:var(--text-color); border:1px solid var(--border); border-radius:7px; padding:7px 9px; font-size:0.78rem; }
 .coste-link { font-size:0.78rem; }
 
-.btn { padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer; font-size: 0.8rem; font-weight: 600; text-decoration: none; display: inline-block; }
 .btn-edit { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-color); }
 .btn-edit:hover { border-color: var(--primary-color); }
 .btn-del { background: color-mix(in srgb, var(--danger) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }
-.btn-add { background: var(--primary-color); color: #000; padding: 10px 20px; font-size: 0.9rem; }
+.btn-add { background: var(--primary-color); color: var(--on-primary); }
 
 .empty-state { text-align: center; padding: 60px 20px; color: var(--muted); }
 .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
@@ -233,7 +232,7 @@ dato de los que había.
                 </div>
                 <div class="prop-kpi">
                     <span class="k">Deuda hipotecaria</span>
-                    <span class="v" style="color: var(--danger);">-{{ p.deuda_actual|euro:0 }}</span>
+                    <span class="v" style="color: var(--danger);">{% if p.deuda_actual %}-{% endif %}{{ p.deuda_actual|euro:0 }}</span>
                     <span class="sub">{% if item.hipotecas %}según el cuadro{% if item.avisos_conciliacion %} · <span class="text-negative">{{ item.avisos_conciliacion }} mes{{ item.avisos_conciliacion|pluralize:"es" }} no cuadra{{ item.avisos_conciliacion|pluralize:"n" }}</span>{% endif %}{% elif p.deuda_hipotecaria %}puesta a mano · <a href="{% url 'finanzas:nueva_hipoteca' p.pk %}">declarar la hipoteca</a>{% else %}pendiente de pago{% endif %}</span>
                 </div>
                 <div class="prop-kpi">
@@ -438,7 +437,7 @@ dato de los que había.
                         <div class="prop-row"><span class="k">Precio compra</span><span class="v">{{ p.precio_compra|euro:0 }}</span></div>
                         <div class="prop-row"><span class="k">Gastos compra</span><span class="v">{{ p.gastos_compra|euro:0 }}</span></div>
                         <div class="prop-row"><span class="k">Valor actual</span><span class="v" style="color: var(--warning);">{{ p.valor_actual|euro:0 }}</span></div>
-                        <div class="prop-row"><span class="k">Deuda hipotecaria</span><span class="v" style="color: var(--danger);">-{{ p.deuda_actual|euro:0 }}</span></div>
+                        <div class="prop-row"><span class="k">Deuda hipotecaria</span><span class="v" style="color: var(--danger);">{% if p.deuda_actual %}-{% endif %}{{ p.deuda_actual|euro:0 }}</span></div>
                         <div class="prop-row"><span class="k">Patrimonio neto</span><span class="v" style="color: var(--success);">{{ p.patrimonio_neto|euro:0 }}</span></div>
                     </div>
                 </div>
@@ -453,7 +452,7 @@ dato de los que había.
                 <div class="prop-seccion-cuerpo">
                     <div class="prop-filas">
                         <div class="prop-row"><span class="k">Valor venta</span><span class="v">{{ v.valor_actual|euro:0 }}</span></div>
-                        <div class="prop-row"><span class="k">− Deuda hipoteca{% if v.deuda_del_cuadro %} (cuadro){% endif %}</span><span class="v" style="color:var(--danger);">-{{ v.deuda|euro:0 }}</span></div>
+                        <div class="prop-row"><span class="k">− Deuda hipoteca{% if v.deuda_del_cuadro %} (cuadro){% endif %}</span><span class="v" style="color:var(--danger);">{% if v.deuda %}-{% endif %}{{ v.deuda|euro:0 }}</span></div>
                         <div class="prop-row"><span class="k">− Gastos venta ({{ p.gastos_venta_pct|floatformat:"-2" }} %)</span><span class="v" style="color:var(--warning);">-{{ v.gastos_venta|euro:0 }}</span></div>
                         <div class="prop-row"><span class="k">− Plusvalía IRPF{% if v.plusvalia_exenta_si_reinviertes %} <em>(exenta si reinviertes en otra vivienda habitual)</em>{% endif %}</span><span class="v" style="color:var(--warning);">{% if v.plusvalia_exenta_si_reinviertes %}{{ v.plusvalia|euro:0 }} aparte{% else %}-{{ v.plusvalia|euro:0 }}{% endif %}</span></div>
                     </div>

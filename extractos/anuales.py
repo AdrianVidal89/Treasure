@@ -27,6 +27,7 @@ from finanzas.models import (
     normalizar_periodicidad,
 )
 
+from .carga import cargar
 from .models import MovimientoBancario
 
 MESES = dict(MESES_CHOICES)
@@ -212,11 +213,9 @@ def dar_por_pagado(partida, anio, si=True):
 
 def _pagos_del_anio(hogar, anio):
     return [
-        m for m in MovimientoBancario.objects.filter(hogar=hogar, fecha__year=anio)
-        .select_related('categoria', 'partida_conciliada', 'dividido_de')
-        .prefetch_related('partes', 'reembolsos', 'coberturas', 'dividido_de__partes',
-                          'dividido_de__reembolsos', 'dividido_de__coberturas')
-        .order_by('fecha', 'id')
+        m for m in cargar(
+            MovimientoBancario.objects.filter(hogar=hogar, fecha__year=anio).order_by('fecha', 'id')
+        )
         if m.cuenta_como_gasto and not m.es_neutro
     ]
 

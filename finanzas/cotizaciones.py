@@ -20,6 +20,7 @@ import math
 import time
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
@@ -30,7 +31,6 @@ from .models import (
     MovimientoInversion,
     PrecioHistorico,
     ValorActualInversion,
-    posicion_desde_movimientos,
 )
 
 logger = logging.getLogger(__name__)
@@ -206,11 +206,20 @@ def _pasos_posicion(movimientos, cartera_id):
     """
     pasos = []
     if cartera_id is None:
+        # Acumulando, con la misma cuenta que `posicion_desde_movimientos`:
+        # recalcularla entera tras cada día era cuadrático.
+        netas = compradas = invertido = Decimal('0')
         for i, m in enumerate(movimientos):
+            if m.tipo == MovimientoInversion.COMPRA:
+                invertido += m.cantidad * m.precio_unitario
+                compradas += m.cantidad
+                netas += m.cantidad
+            elif m.tipo == MovimientoInversion.VENTA:
+                netas -= m.cantidad
             if i + 1 < len(movimientos) and movimientos[i + 1].fecha == m.fecha:
                 continue
-            pos = posicion_desde_movimientos(movimientos[:i + 1])
-            pasos.append((m.fecha, pos['total_activos'], pos['coste_base_actual']))
+            medio = round(invertido / compradas, 8) if compradas > 0 else Decimal('0')
+            pasos.append((m.fecha, netas, round(netas * medio, 2)))
     else:
         unidades = capital = Decimal('0')
         compras = [m for m in movimientos
@@ -260,6 +269,25 @@ def serie_evolucion(inversiones, cartera_id=None, desde=None, hasta=None,
     inicio = min(p[0][0] for _, _, p in activos)
     sin_historico = []
     precios = {}
+
+    # Primero lo que falte por descargar y después UNA lectura para todos los
+    # activos, en vez de dos consultas por cada uno.
+    if descargar:
+        for inv, _, pasos in activos:
+            if inv.actualizable and _normalizar(inv.ticker):
+                asegurar_historico(_normalizar(inv.ticker), pasos[0][0])
+    guardados = defaultdict(list)
+    for pk, f, v in (HistorialValorInversion.objects
+                     .filter(inversion__in=[a[0].pk for a in activos])
+                     .values_list('inversion_id', 'fecha', 'valor_unitario')):
+        guardados[pk].append((f, v))
+    cierres_de = defaultdict(list)
+    for t, f, c in (PrecioHistorico.objects
+                    .filter(ticker__in={_normalizar(a[0].ticker) for a in activos} - {''},
+                            fecha__gte=inicio - datetime.timedelta(days=7))
+                    .values_list('ticker', 'fecha', 'cierre')):
+        cierres_de[t].append((f, c))
+
     for inv, movimientos, pasos in activos:
         ticker = _normalizar(inv.ticker)
         conocidos = {}
@@ -268,18 +296,14 @@ def serie_evolucion(inversiones, cartera_id=None, desde=None, hasta=None,
         for m in movimientos:
             if m.tipo in (MovimientoInversion.COMPRA, MovimientoInversion.VENTA) and m.precio_unitario:
                 conocidos[m.fecha] = m.precio_unitario
-        for h in HistorialValorInversion.objects.filter(inversion=inv).only('fecha', 'valor_unitario'):
-            conocidos[h.fecha] = h.valor_unitario
+        conocidos.update(guardados[inv.pk])
         if ticker:
-            if descargar and inv.actualizable:
-                asegurar_historico(ticker, pasos[0][0])
-            cierres = PrecioHistorico.objects.filter(
-                ticker=ticker, fecha__gte=pasos[0][0] - datetime.timedelta(days=7),
-            ).values_list('fecha', 'cierre')
+            desde_activo = pasos[0][0] - datetime.timedelta(days=7)
             hay = False
-            for f, c in cierres:
-                conocidos[f] = c
-                hay = True
+            for f, c in cierres_de[ticker]:
+                if f >= desde_activo:
+                    conocidos[f] = c
+                    hay = True
             if not hay and ticker not in sin_historico:
                 sin_historico.append(ticker)
         try:

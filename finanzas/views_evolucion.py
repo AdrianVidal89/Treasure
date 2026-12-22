@@ -9,8 +9,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 
 from .models import FondoFamiliar, SaldoRealFondo, IngresoRealMes, Propiedad, HistorialPropiedad
 from . import hipoteca_propiedad
-from .distribucion import calcular_flujos
 from .colores import color_valido
+from .peticion import anio_valido
 
 MESES_NOMBRES = [
     '', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
@@ -29,26 +29,55 @@ def _get_hogar(request):
     return profile, profile.hogar
 
 
-def valor_depositos_hogar(hogar, hasta, solo_sin_fondo=False):
+class DatosSaldos:
+    """Los saldos apuntados y los depósitos del hogar, leídos UNA vez.
+
+    Evolución valora el mismo hogar en doce meses distintos, y las mismas
+    filas sirven para los doce: se leen aquí y se reparten. Igual que
+    `DatosReparto`, es la foto de una petición y no se guarda."""
+
+    def __init__(self, hogar):
+        from .models import Inversion
+        self.saldos = list(
+            SaldoRealFondo.objects.filter(fondo__hogar=hogar).select_related('fondo')
+        )
+        self.depositos = list(
+            Inversion.objects
+            .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO')
+            .prefetch_related('movimientos')
+        )
+
+    def ultimo_mes_con_saldos(self, año, mes):
+        """El último (año, mes) hasta `año/mes` INCLUIDO con algún saldo."""
+        return max(
+            ((s.año, s.mes) for s in self.saldos if (s.año, s.mes) <= (año, mes)),
+            default=None,
+        )
+
+
+def valor_depositos_hogar(hogar, hasta, solo_sin_fondo=False, datos=None):
     """Suma del valor de los depósitos del hogar a la fecha `hasta`. Un depósito
     es dinero disponible: cuenta como LIQUIDEZ, y su valor se calcula solo (sin
     que el usuario registre su saldo mes a mes).
 
     `solo_sin_fondo`: excluye los depósitos vinculados a un fondo, cuyo valor ya
     entra a través del saldo de ese fondo (evita contarlos dos veces)."""
-    from .models import Inversion
-    qs = (
-        Inversion.objects
-        .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO')
-        .prefetch_related('movimientos')
-    )
-    if solo_sin_fondo:
-        qs = qs.filter(fondo__isnull=True)
-    return sum((inv.deposito_estado(hasta=hasta)['valor'] for inv in qs), Decimal('0'))
+    if datos is not None:
+        depositos = datos.depositos
+    else:
+        from .models import Inversion
+        depositos = (
+            Inversion.objects
+            .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO')
+            .prefetch_related('movimientos')
+        )
+    return sum((
+        inv.deposito_estado(hasta=hasta)['valor'] for inv in depositos
+        if not (solo_sin_fondo and inv.fondo_id)
+    ), Decimal('0'))
 
 
-
-def saldos_del_mes(hogar, año, mes):
+def saldos_del_mes(hogar, año, mes, datos=None):
     """Los saldos con los que se valora un mes: los registrados y, para cada
     fondo activo que ese mes no tiene, el último que se registró antes.
 
@@ -65,12 +94,15 @@ def saldos_del_mes(hogar, año, mes):
     Los arrastrados son `SaldoRealFondo` sin guardar con `arrastrado_de =
     (año, mes)` del saldo del que vienen.
     """
-    todos = list(
-        SaldoRealFondo.objects
-        .filter(fondo__hogar=hogar)
-        .filter(models.Q(año__lt=año) | models.Q(año=año, mes__lte=mes))
-        .select_related('fondo')
-    )
+    if datos is not None:
+        todos = [s for s in datos.saldos if (s.año, s.mes) <= (año, mes)]
+    else:
+        todos = list(
+            SaldoRealFondo.objects
+            .filter(fondo__hogar=hogar)
+            .filter(models.Q(año__lt=año) | models.Q(año=año, mes__lte=mes))
+            .select_related('fondo')
+        )
     propios = [s for s in todos if s.año == año and s.mes == mes]
     if not propios:
         return []
@@ -101,7 +133,8 @@ def _fecha_corte_mes(año, mes):
     return min(fin, hoy)
 
 
-def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None, incluir_mercado=True):
+def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
+                                incluir_mercado=True, datos=None):
     """
     Devuelve (liquidez, patrimonio).
     - Liquidez : fondos comun + ahorro (saldos manuales) + depósitos.
@@ -118,12 +151,15 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None, inc
     fondos_con_deposito = set()
 
     if hogar and fecha_depositos is not None:
-        from .models import Inversion
-        fondos_con_deposito = set(
-            Inversion.objects
-            .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO', fondo__isnull=False)
-            .values_list('fondo_id', flat=True)
-        )
+        if datos is not None:
+            fondos_con_deposito = {d.fondo_id for d in datos.depositos if d.fondo_id}
+        else:
+            from .models import Inversion
+            fondos_con_deposito = set(
+                Inversion.objects
+                .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO', fondo__isnull=False)
+                .values_list('fondo_id', flat=True)
+            )
 
     for s in saldos_qs:
         # Si el fondo lo alimenta un depósito, su valor real lo aporta el
@@ -141,12 +177,13 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None, inc
         for f in FondoFamiliar.objects.filter(
             hogar=hogar, tipo_fondo='inversion', activo=True
         ).exclude(id__in=inversion_con_saldo).exclude(id__in=fondos_con_deposito):
-            if f.valor_cartera:
-                patrimonio += Decimal(str(f.valor_cartera))
+            valor = f.valor_cartera
+            if valor:
+                patrimonio += Decimal(str(valor))
 
     # Depósitos: dinero disponible → suman en LIQUIDEZ (y por tanto en patrimonio).
     if hogar and fecha_depositos is not None:
-        total_dep = valor_depositos_hogar(hogar, fecha_depositos)
+        total_dep = valor_depositos_hogar(hogar, fecha_depositos, datos=datos)
         liquidez += total_dep
         patrimonio += total_dep
 
@@ -161,26 +198,26 @@ def _flujos_por_mes(hogar, año):
     `cierres.py`). Evolución es el registro de lo que pasó, así que subir hoy
     el sueldo no puede cambiar lo que ingresaste en meses pasados; el mes en
     curso y los futuros sí siguen el motor en vivo."""
-    from .cierres import aplicar_cierres
-    flujos = {mes: calcular_flujos(hogar, mes=mes, anio=año) for mes in range(1, 13)}
-    return aplicar_cierres(hogar, año, flujos)
+    from .cierres import flujos_del_anio
+    return flujos_del_anio(hogar, año)
 
 
-def _liquidez_patrimonio_por_mes(hogar, año):
+def _liquidez_patrimonio_por_mes(hogar, año, datos=None):
     """Devuelve {mes: (liquidez|None, patrimonio|None)} para 1..12 a partir de los
     saldos reales registrados por el usuario (sin fallback a precio de mercado:
     ese fallback solo tiene sentido para "hoy", no para meses pasados). El valor
     de los depósitos SÍ se añade al patrimonio de cada mes (está bien definido a
     cualquier fecha por su interés)."""
+    datos = datos or DatosSaldos(hogar)
     resultado = {}
     for mes in range(1, 13):
-        saldos_mes = saldos_del_mes(hogar, año, mes)
+        saldos_mes = saldos_del_mes(hogar, año, mes, datos=datos)
         if not saldos_mes:
             resultado[mes] = (None, None)
         else:
             liquidez, patrimonio = _saldos_liquidez_patrimonio(
                 saldos_mes, hogar=hogar, fecha_depositos=_fecha_corte_mes(año, mes),
-                incluir_mercado=False)
+                incluir_mercado=False, datos=datos)
             resultado[mes] = (liquidez, patrimonio)
     return resultado
 
@@ -203,10 +240,11 @@ def _delta_esperado_mes(d):
     return delta_liquidez, delta_patrimonio
 
 
-def _calcular_resumen(hogar, año, flujos_por_mes):
+def _calcular_resumen(hogar, año, flujos_por_mes, datos=None):
     hoy = datetime.date.today()
+    datos = datos or DatosSaldos(hogar)
 
-    datos_por_mes = _liquidez_patrimonio_por_mes(hogar, año)
+    datos_por_mes = _liquidez_patrimonio_por_mes(hogar, año, datos)
 
     # --- Saldo real último mes con datos ---
     ultimo_mes_con_datos = None
@@ -218,14 +256,23 @@ def _calcular_resumen(hogar, año, flujos_por_mes):
     liquidez_actual = Decimal('0')
     patrimonio_actual = Decimal('0')
     if ultimo_mes_con_datos:
-        saldos_actual = saldos_del_mes(hogar, año, ultimo_mes_con_datos)
+        saldos_actual = saldos_del_mes(hogar, año, ultimo_mes_con_datos, datos=datos)
         liquidez_actual, patrimonio_actual = _saldos_liquidez_patrimonio(
             saldos_actual, hogar=hogar,
-            fecha_depositos=_fecha_corte_mes(año, ultimo_mes_con_datos))
+            fecha_depositos=_fecha_corte_mes(año, ultimo_mes_con_datos), datos=datos)
         # El fallback a precio de mercado (hogar=...) puede diferir del valor
         # crudo guardado en datos_por_mes; usamos el "actual" enriquecido como
         # punto real de ese mes para que la tarjeta y el gráfico coincidan.
         datos_por_mes[ultimo_mes_con_datos] = (liquidez_actual, patrimonio_actual)
+    elif año == hoy.year:
+        # Año recién estrenado y sin nada apuntado todavía: el dinero no ha
+        # desaparecido el 1 de enero. Se enseña lo último que se sabe (el
+        # cierre del año anterior) hasta que se registre el primer mes.
+        ultimo_conocido = datos.ultimo_mes_con_saldos(año - 1, 12)
+        if ultimo_conocido:
+            liquidez_actual, patrimonio_actual = _saldos_liquidez_patrimonio(
+                saldos_del_mes(hogar, *ultimo_conocido, datos=datos), hogar=hogar,
+                fecha_depositos=_fecha_corte_mes(*ultimo_conocido), datos=datos)
 
     # --- Crecimiento YTD: actual − Enero del MISMO año ---
     # Enero se valora igual que cualquier otro mes: con sus depósitos. Antes se
@@ -265,6 +312,9 @@ def _calcular_resumen(hogar, año, flujos_por_mes):
         comparacion_valida = ultimo_mes_con_datos > mes_base
 
     return {
+        # Los saldos de los doce meses ya con el último enriquecido, para que
+        # el gráfico y el análisis no los vuelvan a calcular.
+        'datos_por_mes': datos_por_mes,
         'liquidez_actual': liquidez_actual,
         'patrimonio_financiero_actual': patrimonio_actual,
         'liquidez_enero': liquidez_enero,
@@ -282,19 +332,6 @@ def _calcular_resumen(hogar, año, flujos_por_mes):
         'ultimo_mes_con_datos': ultimo_mes_con_datos,
         'ultimo_mes_nombre': MESES_NOMBRES[ultimo_mes_con_datos] if ultimo_mes_con_datos else '',
     }
-
-
-def _datos_reales_por_mes(hogar, año, resumen):
-    """Los saldos reales del año tal y como deben leerse en pantalla: los que
-    hay registrados, con el último mes sustituido por su valor enriquecido (el
-    que ya calculó el resumen con precio de mercado y depósitos), para que la
-    tarjeta, el gráfico y el análisis de ritmo digan exactamente lo mismo."""
-    datos_por_mes = _liquidez_patrimonio_por_mes(hogar, año)
-    if resumen['ultimo_mes_con_datos']:
-        datos_por_mes[resumen['ultimo_mes_con_datos']] = (
-            resumen['liquidez_actual'], resumen['patrimonio_financiero_actual']
-        )
-    return datos_por_mes
 
 
 def _analizar_ritmo(año, datos_por_mes, flujos_por_mes, resumen):
@@ -321,7 +358,7 @@ def _serie_evolucion(hogar, año, flujos_por_mes, resumen, datos_por_mes=None):
     Cada serie incluye además el valor absoluto correspondiente (para tooltips)
     y `esperado_anual`, el ahorro previsto para el año completo (tope del eje)."""
     if datos_por_mes is None:
-        datos_por_mes = _datos_reales_por_mes(hogar, año, resumen)
+        datos_por_mes = resumen['datos_por_mes']
 
     mes_base = resumen['mes_base']
 
@@ -392,7 +429,7 @@ def _serie_evolucion(hogar, año, flujos_por_mes, resumen, datos_por_mes=None):
     }
 
 
-def _depositos_del_hogar(hogar):
+def _depositos_del_hogar(hogar, datos=None):
     """Depósitos del hogar, separados en los que alimentan un fondo y los
     sueltos.
 
@@ -401,12 +438,7 @@ def _depositos_del_hogar(hogar):
     RELLENA el saldo de ese fondo (así hereda sus reglas/transferencias en
     Distribución y no se cuenta dos veces); si no lo está, aparece como tarjeta
     propia."""
-    from .models import Inversion
-    depositos = list(
-        Inversion.objects
-        .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO')
-        .prefetch_related('movimientos')
-    )
+    depositos = (datos or DatosSaldos(hogar)).depositos
     por_fondo, sueltos = {}, []
     for dep in depositos:
         if dep.fondo_id:
@@ -483,16 +515,17 @@ def celdas_del_mes(hogar, año, mes, fondos=None, depositos=None, saldos=None):
     return celdas_fondos, celdas_depositos, liquidez_mes, patrimonio_mes
 
 
-def _construir_tabla(hogar, año, flujos_por_mes):
+def _construir_tabla(hogar, año, flujos_por_mes, datos=None):
+    datos = datos or DatosSaldos(hogar)
     fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True).order_by('orden', 'nombre'))
     hoy = datetime.date.today()
     meses_mostrados = list(range(1, min(hoy.month + 1, 13))) if año == hoy.year else list(range(1, 13))
-    depositos = _depositos_del_hogar(hogar)
+    depositos = _depositos_del_hogar(hogar, datos)
 
     filas = []
     # Enero también tiene mes anterior: diciembre del año pasado, si se apuntó.
     prev_liquidez = None
-    saldos_diciembre = saldos_del_mes(hogar, año - 1, 12)
+    saldos_diciembre = saldos_del_mes(hogar, año - 1, 12, datos=datos)
     if saldos_diciembre:
         _, _, liq_dic, _ = celdas_del_mes(
             hogar, año - 1, 12, fondos=fondos, depositos=depositos, saldos=saldos_diciembre,
@@ -501,6 +534,7 @@ def _construir_tabla(hogar, año, flujos_por_mes):
     for mes in meses_mostrados:
         celdas_fondos, celdas_depositos, liquidez_mes, patrimonio_mes = celdas_del_mes(
             hogar, año, mes, fondos=fondos, depositos=depositos,
+            saldos=saldos_del_mes(hogar, año, mes, datos=datos),
         )
 
         # El ingreso del mes se DERIVA de Distribución (suma de ingresos reales
@@ -576,9 +610,10 @@ def _estado_json(resumen, filas, grafico, analisis):
 
 def _calcular_estado_json(hogar, año):
     flujos_por_mes = _flujos_por_mes(hogar, año)
-    resumen = _calcular_resumen(hogar, año, flujos_por_mes)
-    datos_por_mes = _datos_reales_por_mes(hogar, año, resumen)
-    _, filas = _construir_tabla(hogar, año, flujos_por_mes)
+    datos = DatosSaldos(hogar)
+    resumen = _calcular_resumen(hogar, año, flujos_por_mes, datos)
+    datos_por_mes = resumen['datos_por_mes']
+    _, filas = _construir_tabla(hogar, año, flujos_por_mes, datos)
     grafico = _serie_evolucion(hogar, año, flujos_por_mes, resumen, datos_por_mes)
     analisis = _analizar_ritmo(año, datos_por_mes, flujos_por_mes, resumen)
     return _estado_json(resumen, filas, grafico, analisis)
@@ -697,15 +732,13 @@ def vista_evolucion(request):
         return redirect('dashboard')
 
     hoy = datetime.date.today()
-    try:
-        año = int(request.GET.get('año', hoy.year))
-    except (ValueError, TypeError):
-        año = hoy.year
+    año = anio_valido(request.GET.get('año'))
 
     flujos_por_mes = _flujos_por_mes(hogar, año)
-    resumen = _calcular_resumen(hogar, año, flujos_por_mes)
-    datos_por_mes = _datos_reales_por_mes(hogar, año, resumen)
-    fondos, filas = _construir_tabla(hogar, año, flujos_por_mes)
+    datos = DatosSaldos(hogar)
+    resumen = _calcular_resumen(hogar, año, flujos_por_mes, datos)
+    datos_por_mes = resumen['datos_por_mes']
+    fondos, filas = _construir_tabla(hogar, año, flujos_por_mes, datos)
     propiedades, filas_propiedades = _construir_tabla_propiedades(hogar, año)
     grafico = _serie_evolucion(hogar, año, flujos_por_mes, resumen, datos_por_mes)
     analisis = _analizar_ritmo(año, datos_por_mes, flujos_por_mes, resumen)

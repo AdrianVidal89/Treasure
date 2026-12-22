@@ -39,6 +39,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # El rol «Solo lectura» mira pero no toca (ver core/middleware.py).
+    "core.middleware.SoloLecturaMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -54,7 +56,6 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "finanzas.context_processors.resumen_inversiones_context",
                 "core.context_processors.tema_context",
             ],
         },
@@ -103,6 +104,10 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 # cual (el manifiesto exige haber hecho collectstatic).
 import sys as _sys
 _PRUEBAS = len(_sys.argv) > 1 and _sys.argv[1] == "test"
+if _PRUEBAS:
+    # Los tests crean cientos de usuarios y el cifrado de verdad es lento a
+    # propósito: aquí solo se gastaría tiempo. Nunca se usa fuera de los tests.
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {

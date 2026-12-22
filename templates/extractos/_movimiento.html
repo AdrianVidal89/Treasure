@@ -39,7 +39,7 @@ categorías por bloque, provisiones y activos).
             {% elif m.es_reembolso %}
             {% comment %}Emparejado, su categoría no cuenta para nada: lo que dice la fila es a qué gasto devuelve.{% endcomment %}
             {% else %}
-            <span class="ext-cat-chip" style="--cc:{% if m.categoria %}{{ panel.colores_tipo|get_item:m.categoria.tipo }}{% else %}#9aa5a0{% endif %};">
+            <span class="ext-cat-chip" style="--cc:{% if m.categoria %}{{ panel.colores_tipo|get_item:m.categoria.tipo }}{% else %}#98a2bd{% endif %};">
                 <button type="button" class="ext-campo-perezoso ext-cat-boton" data-mov-id="{{ m.id }}"
                         data-molde="ext-molde-categoria" data-clase="ext-cat-select"
                         data-valor="{{ m.categoria_id|default_if_none:'' }}">{% if m.categoria %}{{ m.categoria.nombre }}{% else %}Sin categorizar{% endif %}</button>

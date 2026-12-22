@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -5571,8 +5572,11 @@ class ReservaQueCubreUnPagoTests(TestCase):
         pago = self.mov('-1200', 12, self.mantenimiento, provision=self.revision)
         self.emparejar(self.mov('928', 10, concepto='De la reserva'), pago)
 
-        css = self.client.get(reverse('extractos:listar'), {'anio': 2026, 'mes': 9})
-        css = css.content.decode()
+        # La pantalla enlaza la hoja, y la regla se comprueba en ella.
+        pagina = self.client.get(reverse('extractos:listar'), {'anio': 2026, 'mes': 9})
+        self.assertContains(pagina, 'css/extractos.css')
+        self.assertContains(pagina, 'de-reserva')
+        css = (settings.BASE_DIR / 'static/css/extractos.css').read_text()
         rayado = css.index('i.de-reserva')
         self.assertLess(css.index('.ext-pilar-barra.dentro i'), rayado)
         self.assertLess(css.index('.ext-pilar-barra.fuera i'), rayado)

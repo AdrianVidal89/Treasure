@@ -71,7 +71,9 @@ def listar(request):
         messages.error(request, "Necesitas pertenecer a un hogar.")
         return redirect('dashboard')
 
-    extractos = ExtractoBancario.objects.filter(hogar=hogar).select_related('cuenta')
+    extractos = (
+        ExtractoBancario.objects.filter(hogar=hogar).select_related('cuenta').con_totales()
+    )
 
     del_hogar = MovimientoBancario.objects.filter(hogar=hogar)
     # Al entrar sin periodo en la URL, la pantalla se abre en el MES EN CURSO.
@@ -88,10 +90,11 @@ def listar(request):
 
     panel = _panel_context(hogar, todos, request)
 
+    extractos = list(extractos)
     return render(request, 'extractos/listar.html', {
         'panel': panel,
         'extractos': extractos,
-        'total_extractos': extractos.count(),
+        'total_extractos': len(extractos),
         'total_movimientos_en_extractos': sum(1 for m in todos if m.extracto_id),
         'total_movimientos': len(todos),
     })
@@ -643,21 +646,17 @@ def revisar(request):
 
 # Color de cada bloque del presupuesto. Los tres primeros coinciden con los que
 # ya usa la pantalla de Gastos, para que un bloque se reconozca en ambos sitios.
+# Validados para daltonismo entre sí y sobre las dos superficies (claro y
+# medianoche): los cuatro bloques de gasto salen juntos en casi todo.
 COLOR_TIPO = {
-    'fijo': '#b7791f',
-    'anual': '#2c5f7a',
-    'variable': '#3DCD58',
-    'discrecional': '#9d4edd',
-    'ingreso': '#2d6a4f',
-    'traspaso': '#5f8fb0',
-    'sin': '#9aa5a0',
+    'fijo': '#c07f08',
+    'anual': '#2f6fe0',
+    'variable': '#1aa891',
+    'discrecional': '#c23a7c',
+    'ingreso': '#0b9a68',
+    'traspaso': '#6f83b5',
+    'sin': '#98a2bd',
 }
-
-# Paleta para el donut de categorías (verdes/tierra coherentes con la marca).
-_PALETA = [
-    '#2d6a4f', '#3DCD58', '#2c5f7a', '#b7791f', '#b4442e', '#1b4332',
-    '#40916c', '#5f8fb0', '#d4a017', '#9d4edd', '#e07a5f', '#81b29a',
-]
 
 
 def _etiqueta_periodo(anio_sel, mes_sel):
@@ -1546,17 +1545,18 @@ def _panel_context(hogar, todos, request, filtros=None):
     # mes aunque el recibo llegue en junio. Antes se quitaban junto con el pago
     # y el bloque de los anuales se quedaba «sin límite» en la vista mensual,
     # cuando tiene uno perfectamente definido: lo que apartas cada mes.
-    limite_bloque = presupuesto.por_bloque(hogar)
-    limite_categoria = presupuesto.por_categoria(hogar)
+    declaradas = list(presupuesto._partidas(hogar))  # una lectura para las cinco cuentas
+    limite_bloque = presupuesto.por_bloque(hogar, partidas=declaradas)
+    limite_categoria = presupuesto.por_categoria(hogar, partidas=declaradas)
     # Y los mismos límites en su unidad anual, que es contra la que se juzga el
     # bloque de los anuales. No es el mensual por doce: `importe_mensual` viene
     # redondeado, y multiplicarlo convertía un IBI de 520 € en uno de 519,96.
-    limite_bloque_anual = presupuesto.por_bloque(hogar, anual=True)
-    limite_categoria_anual = presupuesto.por_categoria(hogar, anual=True)
+    limite_bloque_anual = presupuesto.por_bloque(hogar, anual=True, partidas=declaradas)
+    limite_categoria_anual = presupuesto.por_categoria(hogar, anual=True, partidas=declaradas)
     # Los bloques cuyo límite se declara entero: dentro no se espera presupuesto
     # por categoría, así que las suyas se enseñan con su peso y no con un «de X»
     # que no existe.
-    techos_propios = presupuesto.techo_de_bloque(hogar)
+    techos_propios = presupuesto.techo_de_bloque(hogar, partidas=declaradas)
 
     bloques = []
     for tipo in list(ORDEN_TIPOS) + ['sin']:
@@ -1612,7 +1612,7 @@ def _panel_context(hogar, todos, request, filtros=None):
             'queda_anual': (limite - datos['bruto'] - datos['anterior']) if es_anual else None,
             'anios_periodo': anios_periodo,
             'pct': round(float(importe / total_gasto_abs * 100), 1) if total_gasto_abs else 0,
-            'color': COLOR_TIPO.get(tipo, '#9aa5a0'),
+            'color': COLOR_TIPO.get(tipo, '#98a2bd'),
             'categorias': categorias,
             'num_categorias': len(categorias),
             # En los anuales el tramo en discontinuo de la barra es lo pagado
@@ -3238,7 +3238,7 @@ def movimientos_de_categoria(request):
     contexto = {
         'categoria': categoria,
         'nombre': categoria.nombre if categoria else 'Sin categorizar',
-        'color': COLOR_TIPO.get(categoria.tipo if categoria else 'sin', '#9aa5a0'),
+        'color': COLOR_TIPO.get(categoria.tipo if categoria else 'sin', '#98a2bd'),
         'bloque_etiqueta': (
             ETIQUETAS_TIPO.get(categoria.tipo, 'Sin categorizar')
             if categoria else 'Sin categorizar'
@@ -3392,7 +3392,7 @@ def _evolucion_de_categoria(request, hogar, todos, categoria):
         'categoria': categoria,
         'cat_clave': cat_clave,
         'nombre': categoria.nombre if categoria else 'Sin categorizar',
-        'color': COLOR_TIPO.get(categoria.tipo if categoria else 'sin', '#9aa5a0'),
+        'color': COLOR_TIPO.get(categoria.tipo if categoria else 'sin', '#98a2bd'),
         'bloque_etiqueta': (
             ETIQUETAS_TIPO.get(categoria.tipo, 'Sin categorizar')
             if categoria else 'Sin categorizar'
@@ -3422,10 +3422,10 @@ def _evolucion_de_categoria(request, hogar, todos, categoria):
 # bloque. Más allá, los colores dejan de distinguirse y la barra es confeti:
 # el resto se agrupa en «Otras», que el desglose del mes sí abre una a una.
 CATEGORIAS_APILADAS = 6
-COLOR_OTRAS = '#9aa5a0'
+COLOR_OTRAS = '#98a2bd'
 # Colores bien separados entre sí: apilados unos encima de otros, dos verdes
 # parecidos (la paleta del donut tiene varios) se leían como una sola categoría.
-_PALETA_APILADA = ['#2c5f7a', '#e07a5f', '#d4a017', '#40916c', '#9d4edd', '#d16ba5']
+_PALETA_APILADA = ['#2f6fe0', '#e0663f', '#12998a', '#c4850c', '#7a5be0', '#cf4a86']
 
 
 @login_required
@@ -3576,7 +3576,7 @@ def evolucion_de_bloque(request):
     return render(request, 'extractos/_modal_bloque_evolucion.html', {
         'tipo': tipo,
         'nombre': ETIQUETAS_TIPO.get(tipo, tipo),
-        'color': COLOR_TIPO.get(tipo, '#9aa5a0'),
+        'color': COLOR_TIPO.get(tipo, '#98a2bd'),
         'es_anual': es_anual,
         'barras': barras,
         'leyenda': leyenda,

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#1b4332" id="meta-theme-color">
+    <meta name="theme-color" content="#f3f5fb" id="meta-theme-color">
     <title>{% block title %}Treasure{% endblock %}</title>
     <link rel="icon" href="{% static 'img/icons/favicon.ico' %}" sizes="any">
     <link rel="icon" href="{% static 'img/icons/favicon.svg' %}" type="image/svg+xml">
@@ -20,7 +20,7 @@
        consultar, y el conmutador de la cabecera. Va en <head>, antes de la hoja
        de estilos. */
     (function () {
-        var META = {claro: "#1b4332", black: "#0a0c10"};
+        var META = {claro: "#f3f5fb", black: "#0a0e1a"};
 
         function actual() {
             return document.documentElement.getAttribute("data-theme") || "claro";
@@ -148,7 +148,7 @@
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-brand">
             <a href="{% url 'dashboard' %}">
-                <img src="{% static 'img/logo_treasure_3.png' %}" class="nav-logo" alt="Treasure">
+                <img src="{% static 'img/treasure.svg' %}" class="nav-logo" alt="Treasure">
                 <span class="nav-title">Treasure</span>
             </a>
         </div>
@@ -236,11 +236,14 @@
         <div class="app-header-spacer"></div>
 
         <button type="button" class="theme-toggle" id="theme-toggle-btn"
-                aria-label="Cambiar tema" title="Cambiar entre tema Claro y Black">
+                aria-label="Cambiar tema" title="Cambiar entre tema Claro y Medianoche">
             <svg class="icon theme-icon-claro"><use href="#i-moon"/></svg>
             <svg class="icon theme-icon-black"><use href="#i-sun"/></svg>
         </button>
 
+        {% if request.user.userprofile.rol == 'viewer' and not request.user.is_superuser %}
+        <span class="chip-lectura" title="Puedes verlo todo, pero no cambiarlo. Pídeselo a quien administra el hogar.">Solo lectura</span>
+        {% endif %}
         <div class="nav-bell-wrap">
             <button type="button" class="nav-bell" id="nav-bell-btn" aria-label="Notificaciones" title="Notificaciones">
                 <svg class="icon"><use href="#i-bell"/></svg>
@@ -264,10 +267,10 @@
         </div>
 
         <div class="nav-user-dropdown">
-            <span class="nav-user-toggle nav-profile-chip">
+            <button type="button" class="nav-user-toggle nav-profile-chip" aria-haspopup="true" aria-expanded="false">
                 <span class="nav-username">{{ request.user.first_name|default:request.user.username }}</span>
                 <span class="nav-profile-avatar">{{ request.user.first_name|default:request.user.username|slice:":1"|upper }}</span>
-            </span>
+            </button>
             <div class="nav-user-menu">
                 <a href="{% url 'dashboard' %}">Dashboard</a>
                 <a href="{% url 'mi_hogar' %}">Mi hogar</a>
@@ -275,7 +278,7 @@
                 {% if request.user.is_superuser or request.user.userprofile.es_admin %}
                 <a href="{% url 'panel_admin' %}">Panel Admin</a>
                 {% endif %}
-                <a href="{% url 'logout' %}">Cerrar sesión</a>
+                <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Cerrar sesión</button></form>
             </div>
         </div>
     </header>
@@ -345,412 +348,10 @@
     </main>
     {% endif %}
 
-    <style>
-    .app-mensajes { margin:0 auto 18px; max-width:1200px; padding:0 20px; display:flex; flex-direction:column; gap:8px; }
-    .app-mensaje {
-        display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:10px;
-        font-size:0.86rem; background:var(--surface); border:1px solid var(--border);
-        border-left:3px solid var(--primary-color); color:var(--text-color);
-    }
-    .app-mensaje.error { border-left-color:var(--danger); }
-    .app-mensaje.warning { border-left-color:var(--warning); }
-    .app-mensaje.success { border-left-color:var(--success); }
-    .app-mensaje span { flex:1; }
-    .app-mensaje-cerrar { background:none; border:none; color:var(--muted); font-size:1.15rem; line-height:1; cursor:pointer; padding:0 4px; }
-    .app-mensaje-cerrar:hover { color:var(--text-color); }
-    </style>
-    <script>
-    document.querySelectorAll('.app-mensaje-cerrar').forEach(function (b) {
-        b.addEventListener('click', function () { b.closest('.app-mensaje').remove(); });
-    });
-    </script>
-
-
-    <script>
-    document.addEventListener("DOMContentLoaded", function () {
-        // --- Hamburguesa (sidebar off-canvas en móvil) ---
-        const navToggle = document.querySelector(".nav-toggle");
-        const sidebar = document.querySelector(".sidebar");
-        const sidebarBackdrop = document.getElementById("sidebar-backdrop");
-        function cerrarSidebar() {
-            if (!sidebar) return;
-            sidebar.classList.remove("nav-open");
-            if (navToggle) navToggle.setAttribute("aria-expanded", false);
-        }
-        if (navToggle && sidebar) {
-            navToggle.addEventListener("click", function (e) {
-                e.stopPropagation();
-                const open = sidebar.classList.toggle("nav-open");
-                navToggle.setAttribute("aria-expanded", open);
-            });
-        }
-        if (sidebarBackdrop) {
-            sidebarBackdrop.addEventListener("click", cerrarSidebar);
-        }
-        const botonMas = document.querySelector(".barra-movil-mas");
-        if (botonMas && sidebar) {
-            botonMas.addEventListener("click", function (e) {
-                e.stopPropagation();
-                const open = sidebar.classList.toggle("nav-open");
-                if (navToggle) navToggle.setAttribute("aria-expanded", open);
-            });
-        }
-
-        // --- Dropdowns ---
-        const toggles = document.querySelectorAll(".nav-user-toggle");
-        toggles.forEach(function (toggle) {
-            const menu = toggle.nextElementSibling;
-            if (!menu || !menu.classList.contains("nav-user-menu")) return;
-            toggle.addEventListener("click", function (e) {
-                e.stopPropagation();
-                document.querySelectorAll(".nav-user-menu").forEach(m => m.style.display = "none");
-                menu.style.display = "block";
-            });
-        });
-
-        document.addEventListener("click", function () {
-            document.querySelectorAll(".nav-user-menu").forEach(menu => menu.style.display = "none");
-            document.getElementById("nav-bell-panel")?.classList.remove("open");
-        });
-    });
-    </script>
 
     {% if request.user.is_authenticated and not hide_navbar %}
-    <script>
-    (function () {
-        var bellBtn = document.getElementById("nav-bell-btn");
-        var bellPanel = document.getElementById("nav-bell-panel");
-        var bellDot = document.getElementById("nav-bell-dot");
-        var bellList = document.getElementById("nav-bell-list");
-        var dismissAllBtn = document.getElementById("nav-bell-dismiss-all");
-
-        if (!bellBtn) return;
-
-        function getCsrf() {
-            var m = document.cookie.match(/csrftoken=([^;]+)/);
-            return m ? m[1] : "";
-        }
-
-        function renderNotificaciones(items) {
-            if (!items || items.length === 0) {
-                bellDot.classList.remove("visible");
-                bellList.innerHTML = '<div class="nav-bell-empty">Sin notificaciones pendientes</div>';
-                return;
-            }
-            bellDot.classList.add("visible");
-            bellList.innerHTML = items.map(function (a) {
-                return '<div class="nav-bell-item ' + a.tipo + '" data-key="' + a.key + '">' +
-                    '<span class="nav-bell-icon"><svg class="icon"><use href="#i-info"/></svg></span>' +
-                    '<div class="nav-bell-body">' +
-                    '<span class="nav-bell-text">' + a.texto + '</span>' +
-                    '<div class="nav-bell-actions">' +
-                    '<a href="' + a.link + '" class="nav-bell-action-link">' + a.link_text + '</a>' +
-                    '<button class="nav-bell-dismiss" data-key="' + a.key + '" title="Descartar">Descartar</button>' +
-                    '</div></div></div>';
-            }).join("");
-
-            bellList.querySelectorAll(".nav-bell-dismiss").forEach(function (btn) {
-                btn.addEventListener("click", function (e) {
-                    e.stopPropagation();
-                    dismissar(btn.dataset.key);
-                });
-            });
-        }
-
-        function cargarNotificaciones() {
-            fetch("/ui/notificaciones/", {headers: {"X-Requested-With": "XMLHttpRequest"}})
-                .then(function (r) { return r.json(); })
-                .then(function (data) { renderNotificaciones(data.alertas); })
-                .catch(function () {
-                    bellList.innerHTML = '<div class="nav-bell-empty">Error al cargar notificaciones</div>';
-                });
-        }
-
-        function dismissar(key) {
-            fetch("/ui/notificaciones/descartar/", {
-                method: "POST",
-                headers: {
-                    "X-CSRFToken": getCsrf(),
-                    "Content-Type": "application/json",
-                    "X-Requested-With": "XMLHttpRequest"
-                },
-                body: JSON.stringify({key: key})
-            }).then(function (r) { return r.json(); })
-              .then(function (data) { renderNotificaciones(data.alertas); });
-        }
-
-        dismissAllBtn.addEventListener("click", function (e) {
-            e.stopPropagation();
-            fetch("/ui/notificaciones/descartar-todas/", {
-                method: "POST",
-                headers: {
-                    "X-CSRFToken": getCsrf(),
-                    "Content-Type": "application/json",
-                    "X-Requested-With": "XMLHttpRequest"
-                },
-                body: JSON.stringify({})
-            }).then(function (r) { return r.json(); })
-              .then(function (data) { renderNotificaciones(data.alertas); });
-        });
-
-        bellBtn.addEventListener("click", function (e) {
-            e.stopPropagation();
-            document.querySelectorAll(".nav-user-menu").forEach(m => m.style.display = "none");
-            var isOpen = bellPanel.classList.toggle("open");
-            if (isOpen) cargarNotificaciones();
-        });
-
-        // Preload dot on page load
-        fetch("/ui/notificaciones/", {headers: {"X-Requested-With": "XMLHttpRequest"}})
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.alertas && data.alertas.length > 0) {
-                    bellDot.classList.add("visible");
-                }
-            }).catch(function () {});
-    })();
-    </script>
-
-    <script src="{% static 'js/markdown-ia.js' %}"></script>
-    <script>
-    (function () {
-        var toggleBtn = document.getElementById("ia-chat-toggle-btn");
-        var panel = document.getElementById("ia-chat-panel");
-        if (!toggleBtn) return;
-
-        var transcript = document.getElementById("ia-chat-transcript");
-        var proposalSlot = document.getElementById("ia-chat-proposal-slot");
-        var form = document.getElementById("ia-chat-form");
-        var input = document.getElementById("ia-chat-input");
-        var nuevaBtn = document.getElementById("ia-chat-nueva");
-        var minimizarBtn = document.getElementById("ia-chat-minimizar");
-        var selectAgente = document.getElementById("ia-chat-agente");
-
-        var STORAGE_KEY = "ia_chat_state";
-        var MENSAJE_BIENVENIDA = transcript.innerHTML;
-
-        function getCsrf() {
-            var m = document.cookie.match(/csrftoken=([^;]+)/);
-            return m ? m[1] : "";
-        }
-        function leerEstado() {
-            try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { return {}; }
-        }
-        function guardarEstado(estado) {
-            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) {}
-        }
-
-        function renderMensaje(rol, texto) {
-            var el = document.createElement("div");
-            el.className = "ia-chat-bubble " + rol;
-            if (rol === "assistant" && window.renderMarkdownIA) {
-                el.innerHTML = window.renderMarkdownIA(texto);
-            } else {
-                el.textContent = texto;
-            }
-            transcript.appendChild(el);
-            el.scrollIntoView({block: "end"});
-            return el;
-        }
-
-        function renderPaso(texto) {
-            var el = document.createElement("div");
-            el.className = "ia-chat-paso";
-            el.textContent = texto;
-            transcript.appendChild(el);
-            el.scrollIntoView({block: "end"});
-            return el;
-        }
-
-        function renderThinking() {
-            var el = document.createElement("div");
-            el.className = "ia-chat-thinking";
-            el.setAttribute("aria-label", "El asistente está pensando");
-            el.innerHTML = "<span></span><span></span><span></span>";
-            transcript.appendChild(el);
-            el.scrollIntoView({block: "end"});
-            return el;
-        }
-
-        function cargarConversacion(convId) {
-            transcript.innerHTML = "";
-            proposalSlot.innerHTML = "";
-            fetch("/asistente-ia/api/conversaciones/" + convId + "/mensajes/")
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    (data.mensajes || []).forEach(function (m) {
-                        if (m.rol === "system") renderPaso(m.contenido);
-                        else renderMensaje(m.rol, m.contenido);
-                    });
-                    selectAgente.value = data.agente_id ? String(data.agente_id) : "ninguno";
-                    if (data.accion_propuesta) renderPropuesta(data.accion_propuesta);
-                });
-        }
-
-        function cargarAgentes(seleccionado) {
-            return fetch("/asistente-ia/api/agentes/")
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    selectAgente.innerHTML = '<option value="ninguno">Sin agente</option>';
-                    (data.agentes || []).forEach(function (a) {
-                        var opt = document.createElement("option");
-                        opt.value = a.id;
-                        opt.textContent = a.nombre + (a.es_predeterminado ? " (predeterminado)" : "");
-                        selectAgente.appendChild(opt);
-                    });
-                    var estadoActual = leerEstado();
-                    var elegido = seleccionado || estadoActual.agenteId;
-                    if (elegido) selectAgente.value = String(elegido);
-                    if (!selectAgente.value) selectAgente.value = "ninguno";
-                });
-        }
-
-        selectAgente.addEventListener("change", function () {
-            var estadoActual = leerEstado();
-            estadoActual.agenteId = selectAgente.value;
-            guardarEstado(estadoActual);
-            if (estadoActual.conversacionId) {
-                fetch("/asistente-ia/api/conversaciones/" + estadoActual.conversacionId + "/agente/", {
-                    method: "POST",
-                    headers: {"X-CSRFToken": getCsrf(), "Content-Type": "application/json"},
-                    body: JSON.stringify({agente_id: selectAgente.value})
-                }).then(function (r) { return r.json(); }).then(function (data) {
-                    if (data.ok) renderPaso("Agente cambiado a: " + data.titulo);
-                });
-            }
-        });
-
-        var estado = leerEstado();
-        if (estado.open) {
-            panel.classList.add("open");
-        }
-        cargarAgentes().then(function () {
-            var actual = leerEstado();
-            if (actual.conversacionId) cargarConversacion(actual.conversacionId);
-        });
-
-        toggleBtn.addEventListener("click", function () {
-            var abierto = panel.classList.toggle("open");
-            estado = leerEstado();
-            estado.open = abierto;
-            guardarEstado(estado);
-        });
-
-        minimizarBtn.addEventListener("click", function () {
-            panel.classList.remove("open");
-            estado = leerEstado();
-            estado.open = false;
-            guardarEstado(estado);
-        });
-
-        function crearConversacion() {
-            return fetch("/asistente-ia/api/conversaciones/nueva/", {
-                method: "POST",
-                headers: {"X-CSRFToken": getCsrf(), "Content-Type": "application/json"},
-                body: JSON.stringify({agente_id: selectAgente.value})
-            }).then(function (r) { return r.json(); });
-        }
-
-        nuevaBtn.addEventListener("click", function () {
-            crearConversacion().then(function (data) {
-                estado = leerEstado();
-                estado.conversacionId = data.id;
-                estado.open = true;
-                guardarEstado(estado);
-                panel.classList.add("open");
-                transcript.innerHTML = MENSAJE_BIENVENIDA;
-                proposalSlot.innerHTML = "";
-            });
-        });
-
-        form.addEventListener("submit", function (e) {
-            e.preventDefault();
-            var texto = input.value.trim();
-            if (!texto) return;
-            estado = leerEstado();
-            input.value = "";
-            if (!estado.conversacionId) {
-                crearConversacion().then(function (data) {
-                    estado.conversacionId = data.id;
-                    guardarEstado(estado);
-                    enviarMensaje(estado.conversacionId, texto);
-                });
-            } else {
-                enviarMensaje(estado.conversacionId, texto);
-            }
-        });
-
-        function enviarMensaje(convId, texto) {
-            renderMensaje("user", texto);
-            var indicador = renderThinking();
-
-            // El agente puede encadenar varias consultas con Opus/Sonnet, que
-            // son lentos. Damos margen amplio (el servidor acota el turno a
-            // ~230 s) y solo abortamos si se supera claramente ese margen.
-            var controlador = ("AbortController" in window) ? new AbortController() : null;
-            var temporizador = setTimeout(function () {
-                if (controlador) controlador.abort();
-            }, 290000);
-
-            fetch("/asistente-ia/api/conversaciones/" + convId + "/mensajes/", {
-                method: "POST",
-                headers: {"X-CSRFToken": getCsrf(), "Content-Type": "application/json"},
-                body: JSON.stringify({mensaje: texto}),
-                signal: controlador ? controlador.signal : undefined
-            }).then(function (r) { return r.json(); }).then(function (data) {
-                clearTimeout(temporizador);
-                indicador.remove();
-                (data.pasos || []).forEach(renderPaso);
-                if (data.error) { renderMensaje("error", data.error); return; }
-                renderMensaje("assistant", data.respuesta);
-                if (data.accion_propuesta) renderPropuesta(data.accion_propuesta);
-            }).catch(function (err) {
-                clearTimeout(temporizador);
-                indicador.remove();
-                if (err && err.name === "AbortError") {
-                    renderMensaje("error", "El asistente ha tardado demasiado. Prueba con Haiku o con una pregunta más concreta.");
-                } else {
-                    renderMensaje("error", "No se pudo contactar con el asistente. Reinténtalo en unos segundos.");
-                }
-            });
-        }
-
-        function renderPropuesta(accion) {
-            proposalSlot.innerHTML =
-                '<div class="ia-chat-bubble assistant"><strong>Propuesta:</strong> ' + accion.resumen +
-                '<div style="margin-top:8px;">' +
-                '<button type="button" class="ia-confirmar" data-id="' + accion.id + '">Confirmar</button> ' +
-                '<button type="button" class="ia-rechazar" data-id="' + accion.id + '">Rechazar</button>' +
-                '</div></div>';
-            proposalSlot.querySelector(".ia-confirmar").addEventListener("click", function () {
-                resolverAccion(accion.id, "confirmar");
-            });
-            proposalSlot.querySelector(".ia-rechazar").addEventListener("click", function () {
-                resolverAccion(accion.id, "rechazar");
-            });
-        }
-
-        function resolverAccion(id, tipo) {
-            fetch("/asistente-ia/api/acciones/" + id + "/" + tipo + "/", {
-                method: "POST",
-                headers: {"X-CSRFToken": getCsrf()}
-            }).then(function (r) { return r.json(); }).then(function (data) {
-                proposalSlot.innerHTML = "";
-                renderMensaje("assistant", data.mensaje || "Listo.");
-            });
-        }
-
-        document.querySelectorAll(".ia-chat-abrir").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-                estado = leerEstado();
-                estado.open = true;
-                guardarEstado(estado);
-                panel.classList.add("open");
-                input.focus();
-            });
-        });
-    })();
-    </script>
+    <script src="{% static 'js/markdown-ia.js' %}" defer></script>
     {% endif %}
+    <script src="{% static 'js/app.js' %}" defer></script>
 </body>
 </html>

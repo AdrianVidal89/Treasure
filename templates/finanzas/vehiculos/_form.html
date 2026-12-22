@@ -20,7 +20,7 @@ formularios solo garantiza que acaben diciendo cosas distintas.
                 </div>
                 <div class="form-group">
                     <label>Color</label>
-                    <input type="color" name="color" id="veh-color" value="#2c5f7a">
+                    <input type="color" name="color" id="veh-color" value="#2f6fe0">
                 </div>
             </div>
             <div class="form-fila">
@@ -63,7 +63,7 @@ formularios solo garantiza que acaben diciendo cosas distintas.
 <style>
 #modal-vehiculo .form-fila { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 #modal-vehiculo small { display:block; margin-top:5px; font-size:0.72rem; color:var(--muted); line-height:1.4; }
-.modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:2000; align-items:center; justify-content:center; padding:20px; }
+.modal-overlay { display:none; position:fixed; inset:0; background:var(--velo); z-index:2000; align-items:center; justify-content:center; padding:20px; }
 .modal-box { background:var(--surface); border:1px solid var(--primary-color); border-radius:20px; padding:30px; max-width:520px; width:100%; box-sizing:border-box; max-height:90vh; overflow-y:auto; }
 .modal-box h2 { color:var(--primary-color); margin-top:0; font-size:1.15rem; }
 .modal-box .form-group { margin-bottom:14px; }
@@ -96,7 +96,7 @@ function editarVehiculo(datos) {
     document.getElementById('veh-submit').textContent = 'Guardar';
     document.getElementById('veh-nombre').value = datos.nombre || '';
     document.getElementById('veh-tipo').value = datos.tipo || 'coche';
-    document.getElementById('veh-color').value = datos.color || '#2c5f7a';
+    document.getElementById('veh-color').value = datos.color || '#2f6fe0';
     document.getElementById('veh-marca').value = datos.marca || '';
     document.getElementById('veh-matricula').value = datos.matricula || '';
     document.getElementById('veh-fecha').value = datos.fecha || '';

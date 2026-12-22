@@ -250,7 +250,7 @@
     if (!lienzo || !puntos.length) return;
     var NS = 'http://www.w3.org/2000/svg';
 
-    function euro(v) { return Math.round(v).toLocaleString('es-ES') + ' €'; }
+    function euro(v) { return Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €'; }
     function el(nombre, attrs, padre) {
         var n = document.createElementNS(NS, nombre);
         Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });

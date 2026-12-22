@@ -7,13 +7,12 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
 
 from .models import (
-    EstudioVehiculo, FondoFamiliar, SaldoRealFondo, PartidaGasto, FuenteIngreso,
-    Propiedad, Inversion,
+    EstudioVehiculo, PartidaGasto, Propiedad,
 )
 from . import hipoteca
-from .distribucion import _neto_fuente_base, calcular_flujos
+from .distribucion import DatosReparto, _neto_fuente_base, calcular_flujos
 from .views_evolucion import (
-    _delta_esperado_mes, _fecha_corte_mes, _liquidez_patrimonio_por_mes,
+    DatosSaldos, _delta_esperado_mes, _fecha_corte_mes, _liquidez_patrimonio_por_mes,
     _saldos_liquidez_patrimonio, saldos_del_mes, valor_depositos_hogar,
 )
 
@@ -25,22 +24,17 @@ def _get_hogar(request):
     return profile, profile.hogar
 
 
-def _datos_financieros(hogar):
+def _datos_financieros(hogar, datos_saldos=None):
     hoy = datetime.date.today()
 
+    # Todo lo que hace falta del hogar, leído una sola vez.
+    datos_saldos = datos_saldos or DatosSaldos(hogar)
+    datos_reparto = DatosReparto(hogar)
+
     # Último mes con datos de saldo real
-    ultimo_mes = None
-    ultimo_anio = hoy.year
-    for anio in [hoy.year, hoy.year - 1]:
-        for mes in range(12, 0, -1):
-            if mes > hoy.month and anio == hoy.year:
-                continue
-            if SaldoRealFondo.objects.filter(fondo__hogar=hogar, año=anio, mes=mes).exists():
-                ultimo_mes = mes
-                ultimo_anio = anio
-                break
-        if ultimo_mes:
-            break
+    ultimo_anio, ultimo_mes = (
+        datos_saldos.ultimo_mes_con_saldos(hoy.year, hoy.month) or (hoy.year, None)
+    )
 
     # Liquidez y patrimonio con el MISMO criterio que Evolución y el dashboard:
     # los depósitos son dinero disponible y cuentan como liquidez (el helper
@@ -51,13 +45,13 @@ def _datos_financieros(hogar):
     desglose_fondos = []
 
     if ultimo_mes:
-        saldos = saldos_del_mes(hogar, ultimo_anio, ultimo_mes)
+        saldos = saldos_del_mes(hogar, ultimo_anio, ultimo_mes, datos=datos_saldos)
         fecha_depositos = _fecha_corte_mes(ultimo_anio, ultimo_mes)
         capital_liquidez, patrimonio = _saldos_liquidez_patrimonio(
-            saldos, hogar=hogar, fecha_depositos=fecha_depositos,
+            saldos, hogar=hogar, fecha_depositos=fecha_depositos, datos=datos_saldos,
         )
         capital_inversiones = patrimonio - capital_liquidez
-        capital_depositos = valor_depositos_hogar(hogar, fecha_depositos)
+        capital_depositos = valor_depositos_hogar(hogar, fecha_depositos, datos=datos_saldos)
 
         for s in saldos:
             desglose_fondos.append({
@@ -69,8 +63,8 @@ def _datos_financieros(hogar):
 
     # Ingresos netos mensuales RECURRENTES (base, sin pagas extras ni variables del mes)
     ingresos_netos = Decimal('0')
-    for miembro in hogar.miembros.select_related('user').all():
-        for fuente in FuenteIngreso.objects.filter(usuario=miembro.user, hogar=hogar, activo=True):
+    for miembro in datos_reparto.miembros:
+        for fuente in datos_reparto.fuentes_de(miembro.user_id):
             base, _ = _neto_fuente_base(fuente)
             ingresos_netos += base
 
@@ -79,8 +73,10 @@ def _datos_financieros(hogar):
     gastos_fijos = Decimal('0')
     gastos_variables = Decimal('0')
     gastos_anuales = Decimal('0')
-    for p in PartidaGasto.objects.filter(hogar=hogar, activo=True).exclude(periodicidad='puntual').select_related('categoria'):
-        tipo_cat = getattr(p.categoria, 'tipo', 'fijo')
+    for p in datos_reparto.partidas:
+        # `tipo_bloque` y no la categoría: una partida declarada para el
+        # bloque entero («caprichos») no tiene categoría, y contaba como fija.
+        tipo_cat = p.tipo_bloque or 'fijo'
         if tipo_cat in ('variable', 'discrecional'):
             # El gasto discrecional no es un compromiso fijo: para el simulador
             # cuenta como variable, no como coste ineludible.
@@ -100,7 +96,7 @@ def _datos_financieros(hogar):
     #     de distribución para el mes actual (mismo criterio que la Evolución).
     ahorro_mensual_estimado = Decimal('0')
     try:
-        flujos_mes = calcular_flujos(hogar, mes=hoy.month, anio=hoy.year)
+        flujos_mes = calcular_flujos(hogar, mes=hoy.month, anio=hoy.year, datos=datos_reparto)
         delta_liq_est, _ = _delta_esperado_mes(flujos_mes)
         ahorro_mensual_estimado = delta_liq_est
     except Exception:
@@ -110,7 +106,7 @@ def _datos_financieros(hogar):
     #     datos hasta el último (lo ahorrado de enero a hoy entre los meses
     #     transcurridos), según los saldos reales registrados en Evolución.
     ahorro_mensual_real = None
-    datos_liq = _liquidez_patrimonio_por_mes(hogar, hoy.year)
+    datos_liq = _liquidez_patrimonio_por_mes(hogar, hoy.year, datos_saldos)
     meses_con_dato = [m for m in range(1, 13) if datos_liq[m][0] is not None]
     if len(meses_con_dato) >= 2:
         primer_mes = meses_con_dato[0]
@@ -134,7 +130,7 @@ def _datos_financieros(hogar):
                          'financiación', 'financiacion')
     alquiler_actual = Decimal('0')
     otras_cuotas = Decimal('0')
-    for p in PartidaGasto.objects.filter(hogar=hogar, activo=True).exclude(periodicidad='puntual').select_related('categoria'):
+    for p in datos_reparto.partidas:
         nombre = p.nombre.lower()
         categoria = (p.categoria.nombre if p.categoria else '').lower()
         if 'alquiler' in nombre:
@@ -145,9 +141,7 @@ def _datos_financieros(hogar):
     # Depósitos que vencen después de hoy: el dinero está, pero atado. Para una
     # entrada a corto plazo conviene saberlo.
     depositos_atados = []
-    for dep in (Inversion.objects
-                .filter(usuario__userprofile__hogar=hogar, tipo='DEPOSITO')
-                .prefetch_related('movimientos')):
+    for dep in datos_saldos.depositos:
         venc = dep.deposito_fecha_liquidacion
         if venc and venc > hoy:
             depositos_atados.append({
@@ -202,7 +196,7 @@ MESES_NOMBRES_SIM = [
 ]
 
 
-def _fuentes_de_datos(hogar, sim_data):
+def _fuentes_de_datos(hogar, sim_data, datos_saldos=None):
     """Con qué cifras simular.
 
     El presupuesto dice lo que DEBERÍA pasar cada mes; Evolución sabe lo que
@@ -217,8 +211,9 @@ def _fuentes_de_datos(hogar, sim_data):
     cuenta, así que cuenta como salida. Para "¿cuánto me queda al mes si compro
     esto?" esa es la lectura prudente.
     """
-    from .views_evolucion import (_flujos_por_mes, _calcular_resumen,
-                                  _datos_reales_por_mes, _analizar_ritmo)
+    from .views_evolucion import _flujos_por_mes, _calcular_resumen, _analizar_ritmo
+
+    datos_saldos = datos_saldos or DatosSaldos(hogar)
 
     def fuente(clave, etiqueta, detalle, ingresos, gastos, ahorro,
                desglose=None, disponible=True):
@@ -253,9 +248,8 @@ def _fuentes_de_datos(hogar, sim_data):
     liquidez, año_datos = None, None
     for año in (hoy.year, hoy.year - 1):
         flujos = _flujos_por_mes(hogar, año)
-        resumen = _calcular_resumen(hogar, año, flujos)
-        datos_por_mes = _datos_reales_por_mes(hogar, año, resumen)
-        analisis = _analizar_ritmo(año, datos_por_mes, flujos, resumen)
+        resumen = _calcular_resumen(hogar, año, flujos, datos_saldos)
+        analisis = _analizar_ritmo(año, resumen['datos_por_mes'], flujos, resumen)
         if analisis['liquidez']['n_meses']:
             liquidez, año_datos = analisis['liquidez'], año
             break
@@ -296,10 +290,11 @@ def simulador_vivienda(request):
     if not hogar:
         return redirect('dashboard')
 
-    datos = _datos_financieros(hogar)
+    saldos = DatosSaldos(hogar)
+    datos = _datos_financieros(hogar, saldos)
     datos['sim_data'] = {
         **datos['sim_data'],
-        'fuentes': _fuentes_de_datos(hogar, datos['sim_data']),
+        'fuentes': _fuentes_de_datos(hogar, datos['sim_data'], saldos),
     }
     propiedades_data = [
         p.calcular_neto_venta()
@@ -377,10 +372,11 @@ def simulador_vehiculo(request):
     if not hogar:
         return redirect('dashboard')
 
-    datos = _datos_financieros(hogar)
+    saldos = DatosSaldos(hogar)
+    datos = _datos_financieros(hogar, saldos)
     datos['sim_data'] = {
         **datos['sim_data'],
-        'fuentes': _fuentes_de_datos(hogar, datos['sim_data']),
+        'fuentes': _fuentes_de_datos(hogar, datos['sim_data'], saldos),
         'vehiculos': _vehiculos_del_hogar(hogar),
     }
     return render(request, 'finanzas/simuladores/vehiculo.html', {

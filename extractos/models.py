@@ -4,10 +4,25 @@ from uuid import uuid4
 
 from django.contrib.auth.models import User
 from django.db import models
+from django.utils.functional import cached_property
 
 from finanzas.models import ImputableAActivo
 
 from .normalizacion import normalizar_comercio, normalizar_texto
+
+
+class ExtractoQuerySet(models.QuerySet):
+    def con_totales(self):
+        """Con lo que entró y salió en cada extracto ya sumado, en la misma
+        consulta. Pedirlo extracto a extracto eran dos consultas por fila."""
+        propios = models.Q(movimientos__dividido_de__isnull=True)
+        return self.annotate(
+            suma_ingresos=models.Sum(
+                'movimientos__importe', filter=propios & models.Q(movimientos__importe__gte=0)),
+            suma_gastos=models.Sum(
+                'movimientos__importe', filter=propios & models.Q(movimientos__importe__lt=0)),
+        # Al agrupar, Django descarta el orden del modelo: hay que repetirlo.
+        ).order_by('-fecha_importacion')
 
 
 class ExtractoBancario(models.Model):
@@ -29,6 +44,8 @@ class ExtractoBancario(models.Model):
     periodo_fin = models.DateField(null=True, blank=True)
     num_movimientos = models.PositiveIntegerField(default=0)
 
+    objects = ExtractoQuerySet.as_manager()
+
     class Meta:
         ordering = ['-fecha_importacion']
         verbose_name = 'Extracto bancario'
@@ -38,6 +55,7 @@ class ExtractoBancario(models.Model):
         etiqueta = self.nombre_banco or self.archivo_nombre or 'Extracto'
         return f"{etiqueta} · {self.num_movimientos} mov."
 
+    @cached_property
     def _totales(self):
         """Lo que traía el archivo del banco.
 
@@ -46,19 +64,21 @@ class ExtractoBancario(models.Model):
         salen contaba el mismo dinero dos veces. El apunte original sí cuenta,
         porque es la línea que el banco escribió.
         """
-        agregados = self.movimientos.filter(dividido_de__isnull=True).aggregate(
+        # Un listado ya los trae calculados de una vez (`con_totales`).
+        if hasattr(self, 'suma_ingresos'):
+            return {'ingresos': self.suma_ingresos, 'gastos': self.suma_gastos}
+        return self.movimientos.filter(dividido_de__isnull=True).aggregate(
             ingresos=models.Sum('importe', filter=models.Q(importe__gte=0)),
             gastos=models.Sum('importe', filter=models.Q(importe__lt=0)),
         )
-        return agregados
 
     @property
     def total_ingresos(self):
-        return self._totales()['ingresos'] or 0
+        return self._totales['ingresos'] or 0
 
     @property
     def total_gastos(self):
-        return self._totales()['gastos'] or 0
+        return self._totales['gastos'] or 0
 
     @property
     def saldo_neto(self):
@@ -273,8 +293,8 @@ class Etiqueta(models.Model):
     """
 
     PALETA = [
-        '#2d6a4f', '#3DCD58', '#2c5f7a', '#b7791f', '#b4442e',
-        '#9d4edd', '#5f8fb0', '#d4a017', '#e07a5f', '#40916c',
+        '#2f6fe0', '#e0663f', '#12998a', '#c4850c', '#7a5be0',
+        '#cf4a86', '#0f7fa8', '#7d9a2b', '#a8503a', '#5b6b9a',
     ]
 
     hogar = models.ForeignKey('core.Hogar', on_delete=models.CASCADE, related_name='etiquetas')

@@ -178,13 +178,13 @@
             <div class="fg">
                 <label>Color</label>
                 <div class="color-row" id="fondo-color-row">
-                    <button type="button" class="cdot active" style="background:#2d6a4f;" onclick="selC(this,'#2d6a4f','fondo')"></button>
-                    <button type="button" class="cdot" style="background:#2c5f7a;" onclick="selC(this,'#2c5f7a','fondo')"></button>
-                    <button type="button" class="cdot" style="background:#1b4332;" onclick="selC(this,'#1b4332','fondo')"></button>
-                    <button type="button" class="cdot" style="background:#b4442e;" onclick="selC(this,'#b4442e','fondo')"></button>
-                    <button type="button" class="cdot" style="background:#b7791f;" onclick="selC(this,'#b7791f','fondo')"></button>
+                    <button type="button" class="cdot active" style="background:#2f6fe0;" onclick="selC(this,'#2f6fe0','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#12998a;" onclick="selC(this,'#12998a','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#7a5be0;" onclick="selC(this,'#7a5be0','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#cf4a86;" onclick="selC(this,'#cf4a86','fondo')"></button>
+                    <button type="button" class="cdot" style="background:#c4850c;" onclick="selC(this,'#c4850c','fondo')"></button>
                 </div>
-                <input type="hidden" name="color" id="color-fondo" value="#2d6a4f">
+                <input type="hidden" name="color" id="color-fondo" value="#2f6fe0">
             </div>
             <div class="modal-actions">
                 <button type="button" onclick="cerrar('modal-fondo')" class="btn btn-secondary">Cancelar</button>
@@ -275,7 +275,7 @@
 .tag-inversion { color:var(--primary-color); border-color:color-mix(in srgb, var(--primary-color) 40%, transparent); }
 
 /* Modales */
-.modal-overlay { display:none; position:fixed; inset:0; background:rgba(15,20,18,0.55); z-index:200; align-items:center; justify-content:center; padding:20px; }
+.modal-overlay { display:none; position:fixed; inset:0; background:var(--velo); z-index:200; align-items:center; justify-content:center; padding:20px; }
 .modal-box { background:var(--surface); border-radius:16px; padding:26px; width:100%; max-width:520px; max-height:88vh; overflow-y:auto; }
 .modal-box h2 { margin:0 0 16px; font-size:1.1rem; }
 .fg { margin-bottom:14px; }
@@ -327,7 +327,7 @@ function abrirModalFondo(){
     document.getElementById('fondo-cuenta').value='';
     document.getElementById('fondo-tipo').value='comun';
     document.getElementById('fondo-propietario').value='';
-    selCByVal('fondo','#2d6a4f');
+    selCByVal('fondo','#2f6fe0');
     abrir('modal-fondo');
 }
 function editarFondo(id,nombre,tipo,color,cuenta,propietarioId){

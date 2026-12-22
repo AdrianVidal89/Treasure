@@ -137,8 +137,8 @@ la app, del hogar, para abrirlo después o compararlo con otros.
 /* Colores de las opciones: los cuatro primeros de la paleta categórica,
    validados para leerse por separado también con daltonismo. Cada opción
    guarda el suyo: quitar una no repinta las demás. */
-.cv { --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --cv-grad-a:#1b4332; --cv-grad-b:#2a78d6; }
-:root[data-theme="black"] .cv { --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --cv-grad-a:#0b2b20; --cv-grad-b:#1d4f8f; }
+.cv { --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --cv-grad-a:#1b2f86; --cv-grad-b:#3f63e6; }
+:root[data-theme="black"] .cv { --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --cv-grad-a:#141d45; --cv-grad-b:#1d4f8f; }
 
 .cv-hero {
     position:relative; overflow:hidden; display:flex; gap:24px; align-items:center; justify-content:space-between; flex-wrap:wrap;
@@ -146,7 +146,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
     background:
         radial-gradient(circle at 85% -20%, rgba(255,255,255,.18), transparent 45%),
         linear-gradient(120deg, var(--cv-grad-a), var(--cv-grad-b));
-    box-shadow:0 18px 40px -18px rgba(27,67,50,.55);
+    box-shadow:0 18px 40px -18px rgba(27,47,134,.5);
 }
 .cv-hero-texto { display:flex; flex-direction:column; gap:6px; min-width:260px; flex:1; }
 .cv-hero-lbl { font-size:0.72rem; text-transform:uppercase; letter-spacing:.08em; font-weight:700; opacity:.8; }
@@ -159,7 +159,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
     min-width:130px; padding:10px 14px; border-radius:14px; background:rgba(255,255,255,.12);
     border:1px solid rgba(255,255,255,.22); backdrop-filter:blur(4px);
 }
-.cv-podio-item.gana { background:rgba(255,255,255,.95); color:#1c2321; }
+.cv-podio-item.gana { background:rgba(255,255,255,.95); color:#111a33; }
 .cv-podio-nombre { display:flex; align-items:center; gap:6px; font-size:0.74rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; }
 .cv-podio-nombre i { width:9px; height:9px; border-radius:50%; flex:0 0 auto; background:var(--c); box-shadow:0 0 0 2px rgba(255,255,255,.8); }
 .cv-podio-cifra { font-size:1.2rem; font-weight:800; font-variant-numeric:tabular-nums; }
@@ -180,8 +180,8 @@ la app, del hogar, para abrirlo después o compararlo con otros.
 }
 .cv-btn:hover { border-color:var(--primary-color); color:var(--primary-color); }
 .cv-btn .icon { width:15px; height:15px; }
-.cv-btn-primario { background:var(--primary-color); border-color:var(--primary-color); color:var(--on-primary, #fff); }
-.cv-btn-primario:hover { background:var(--primary-strong); color:var(--on-primary, #fff); }
+.cv-btn-primario { background:var(--primary-color); border-color:var(--primary-color); color:var(--on-primary); }
+.cv-btn-primario:hover { background:var(--primary-strong); color:var(--on-primary); }
 .cv-contador { background:var(--app-bg); color:var(--text-color); border-radius:999px; padding:0 7px; font-size:0.72rem; }
 .cv-estudio-actual { font-size:0.8rem; color:var(--muted); margin:0 0 14px 4px; }
 .cv-estudio-actual strong { color:var(--text-color); }
@@ -391,7 +391,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
 
     function euro(v, dec) {
         dec = dec || 0;
-        return Number(v || 0).toLocaleString('es-ES', {minimumFractionDigits: dec, maximumFractionDigits: dec}) + ' €';
+        return Number(v || 0).toLocaleString('es-ES', {useGrouping: 'always', minimumFractionDigits: dec, maximumFractionDigits: dec}) + ' €';
     }
     function esc(t) { var d = document.createElement('span'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
     function csrf() { var m = document.cookie.match(/csrftoken=([^;]+)/); return m ? m[1] : ''; }
@@ -598,7 +598,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
                 ? '−' + euro(v) + '<small>parte de la entrada del leasing en curso aún sin usar</small>'
                 : '0 €<small>lo devuelves: no es tuyo</small>';
             var años = r.edad_final / 12;
-            return '−' + euro(v) + '<small>coche de ' + años.toLocaleString('es-ES', {maximumFractionDigits: 1}) + (años === 1 ? ' año' : ' años') +
+            return '−' + euro(v) + '<small>coche de ' + años.toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + (años === 1 ? ' año' : ' años') +
                 ' · ' + r.valor_final_pct.toFixed(0) + ' %' + (r.valor_estimado ? ' estimado' : '') + '</small>'; }},
         {k: 'coste_real', op: '=', t: 'Coste real', mejor: 'min', destacada: true, ayuda: 'Lo que sale de tu cuenta + lo que aún debes − lo que vale el coche si es tuyo.'},
         {k: 'coste_mensual', t: 'Coste real al mes', mejor: 'min', destacada: true},
@@ -617,8 +617,8 @@ la app, del hogar, para abrirlo después o compararlo con otros.
 
     function pintarResultados() {
         var g = S.global;
-        $('cv-lbl-horizonte').textContent = g.horizonte + ' meses (' + (g.horizonte / 12).toLocaleString('es-ES', {maximumFractionDigits: 1}) + ' años)';
-        $('cv-lbl-km').textContent = Number(g.km_anuales).toLocaleString('es-ES') + ' km';
+        $('cv-lbl-horizonte').textContent = g.horizonte + ' meses (' + (g.horizonte / 12).toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + ' años)';
+        $('cv-lbl-km').textContent = Number(g.km_anuales).toLocaleString('es-ES', {useGrouping: 'always'}) + ' km';
         if (!S.opciones.length) {
             $('cv-hero-titulo').textContent = 'Añade una opción para empezar';
             $('cv-hero-sub').textContent = ''; $('cv-podio').innerHTML = '';
@@ -630,7 +630,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
         var res = c.resultados, mejor = c.mejor;
 
         // Veredicto
-        $('cv-hero-lbl').textContent = 'Veredicto · teniendo coche ' + plazo(g.horizonte) + ' y ' + Number(g.km_anuales).toLocaleString('es-ES') + ' km/año';
+        $('cv-hero-lbl').textContent = 'Veredicto · teniendo coche ' + plazo(g.horizonte) + ' y ' + Number(g.km_anuales).toLocaleString('es-ES', {useGrouping: 'always'}) + ' km/año';
         if (res.length === 1) {
             $('cv-hero-titulo').innerHTML = '<b>' + esc(mejor.opcion.nombre) + '</b> te cuesta ' + euro(mejor.r.coste_real);
             $('cv-hero-sub').innerHTML = 'Añade otra opción para compararla.';
@@ -763,7 +763,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
     function plazo(mes) {
         if (mes < 12) return mes + (mes === 1 ? ' mes' : ' meses');
         var a = mes / 12;
-        return a.toLocaleString('es-ES', {maximumFractionDigits: 1}) + (a === 1 ? ' año' : ' años');
+        return a.toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 1}) + (a === 1 ? ' año' : ' años');
     }
     var ultimo = null;
     function pintarLineas(c) {
@@ -994,7 +994,7 @@ la app, del hogar, para abrirlo después o compararlo con otros.
                 '<input type="checkbox" data-marcar ' + (marcados[es.id] ? 'checked' : '') + ' aria-label="Comparar">' +
                 '<div><div class="cv-estudio-nombre">' + esc(es.nombre) + '</div>' +
                 '<div class="cv-estudio-meta">' + esc(es.actualizado) + (es.autor ? ' · ' + esc(es.autor) : '') +
-                (r.horizonte ? ' · ' + r.horizonte + ' meses, ' + Number(r.km_anuales).toLocaleString('es-ES') + ' km/año' : '') + '</div></div>' +
+                (r.horizonte ? ' · ' + r.horizonte + ' meses, ' + Number(r.km_anuales).toLocaleString('es-ES', {useGrouping: 'always'}) + ' km/año' : '') + '</div></div>' +
                 '<div class="cv-estudio-acc"><button type="button" class="cv-btn cv-btn-primario" data-abrir>Abrir</button>' +
                 '<button type="button" class="cv-btn" data-eliminar title="Eliminar"><svg class="icon"><use href="#i-trash"/></svg></button></div>' +
                 '<div class="cv-estudio-ops">' + (r.opciones || []).map(function (o) {

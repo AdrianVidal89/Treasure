@@ -1,31 +1,31 @@
 import hashlib
 import json
 
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import render, redirect
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from datetime import datetime, date
 from decimal import Decimal
 
 from finanzas.models import (
-    RegistroMensual, Inversion, HistorialValorInversion,
-    FuenteIngreso, PartidaGasto, FondoFamiliar, CuentaBancaria,
-    TarjetaCredito, AjusteIngresoMensual, SaldoRealFondo,
-    IngresoRealMes, ReglaReparto, Propiedad, HistorialPropiedad,
+    RegistroMensual, HistorialValorInversion,
+    FuenteIngreso, FondoFamiliar, AjusteIngresoMensual, SaldoRealFondo,
+    IngresoRealMes, Propiedad, HistorialPropiedad,
 )
-from finanzas.distribucion import ahorro_esperado, calcular_flujos, clasificar_salud
+from finanzas.distribucion import (
+    DatosReparto, ahorro_esperado, calcular_flujos, clasificar_salud,
+)
 from finanzas.views_evolucion import (
-    _fecha_corte_mes, _saldos_liquidez_patrimonio, saldos_del_mes,
+    DatosSaldos, _fecha_corte_mes, _saldos_liquidez_patrimonio, saldos_del_mes,
 )
 from core.models import UserProfile
 from extractos.resumen import resumen_del_mes
 from core.context_processors import TEMAS_VALIDOS
 
 from django.db.models import Sum, F, FloatField, ExpressionWrapper
-from django.db.models.functions import TruncMonth
-from collections import defaultdict
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -61,12 +61,16 @@ def _alerta_key(texto):
 def _get_alertas(hogar, mes, anio, propiedades=None):
     alertas = []
 
-    fuentes_variable = FuenteIngreso.objects.filter(hogar=hogar, activo=True, tipo='variable')
+    # Cada comprobación es UNA consulta para todo el hogar, no una por fuente,
+    # fondo o casa: esto se pide desde todas las pantallas.
+    con_ajuste = set(AjusteIngresoMensual.objects.filter(
+        fuente__hogar=hogar, mes=mes, **{'año': anio}
+    ).values_list('fuente_id', flat=True))
+    fuentes_variable = FuenteIngreso.objects.filter(
+        hogar=hogar, activo=True, tipo='variable',
+    ).select_related('usuario')
     for fv in fuentes_variable:
-        tiene_ajuste = AjusteIngresoMensual.objects.filter(
-            fuente=fv, mes=mes, **{'año': anio}
-        ).exists()
-        if not tiene_ajuste:
+        if fv.id not in con_ajuste:
             nombre_user = fv.usuario.first_name or fv.usuario.username
             texto = f'{nombre_user}: "{fv.nombre}" sin ajuste en {NOMBRE_MES[mes]}'
             alertas.append({
@@ -76,10 +80,12 @@ def _get_alertas(hogar, mes, anio, propiedades=None):
                 'key': _alerta_key(texto),
             })
 
-    fondos_sin_saldo = []
-    for fondo in FondoFamiliar.objects.filter(hogar=hogar, activo=True):
-        if not SaldoRealFondo.objects.filter(fondo=fondo, año=anio, mes=mes).exists():
-            fondos_sin_saldo.append(fondo.nombre)
+    con_saldo = SaldoRealFondo.objects.filter(año=anio, mes=mes, fondo__hogar=hogar)
+    fondos_sin_saldo = list(
+        FondoFamiliar.objects.filter(hogar=hogar, activo=True)
+        .exclude(id__in=con_saldo.values('fondo_id'))
+        .values_list('nombre', flat=True)
+    )
 
     if fondos_sin_saldo:
         n = len(fondos_sin_saldo)
@@ -95,8 +101,11 @@ def _get_alertas(hogar, mes, anio, propiedades=None):
     if propiedades is None:
         propiedades = Propiedad.objects.filter(hogar=hogar, activo=True)
     hoy_prop = date.today()
+    con_historial = set(HistorialPropiedad.objects.filter(
+        propiedad__hogar=hogar, año=hoy_prop.year, mes=hoy_prop.month,
+    ).values_list('propiedad_id', flat=True))
     for prop in propiedades:
-        if not HistorialPropiedad.objects.filter(propiedad=prop, año=hoy_prop.year, mes=hoy_prop.month).exists():
+        if prop.id not in con_historial:
             texto = f'"{prop.nombre}": actualiza valor e hipoteca de {NOMBRE_MES[hoy_prop.month]}'
             alertas.append({
                 'tipo': 'info', 'icono': '🏡', 'texto': texto,
@@ -140,6 +149,7 @@ def login_view(request):
     return render(request, 'ui/login.html', {'form': form, 'hide_navbar': True})
 
 
+@require_POST
 def logout_view(request):
     logout(request)
     return redirect('login')
@@ -160,7 +170,8 @@ def dashboard_view(request):
     anio = hoy.year
 
     # ── 1. Motor de distribución (reutilizado, no duplicado) ──
-    flujo = calcular_flujos(hogar, mes=mes, anio=anio)
+    datos_reparto = DatosReparto(hogar)
+    flujo = calcular_flujos(hogar, mes=mes, anio=anio, datos=datos_reparto)
 
     # ── 1b. Salud financiera sobre la base general ──
     # Tasa de ahorro = % del ingreso neto base que queda tras los gastos
@@ -179,127 +190,31 @@ def dashboard_view(request):
         salud_tasa = Decimal('0')
     salud_semaforo, salud_texto = clasificar_salud(salud_tasa)
 
-    # ── 2. Contadores por módulo ──
-    num_fuentes = FuenteIngreso.objects.filter(hogar=hogar, activo=True).count()
-    num_partidas = PartidaGasto.objects.filter(hogar=hogar, activo=True).count()
-    num_fondos = FondoFamiliar.objects.filter(hogar=hogar, activo=True).count()
-    num_reglas = ReglaReparto.objects.filter(hogar=hogar, activo=True).count()
-    num_cuentas = CuentaBancaria.objects.filter(
-        usuario__userprofile__hogar=hogar, activa=True
-    ).count()
-    num_tarjetas = TarjetaCredito.objects.filter(
-        usuario__userprofile__hogar=hogar, activa=True
-    ).count()
-
-    # ── 3. Inversiones (portfolio del hogar) ──
-    miembros_ids = list(
-        hogar.miembros.values_list('user_id', flat=True)
-    )
-    # Los depósitos no son cartera de mercado: viven en su propia sección y su
-    # valor se cuenta como liquidez (ver bloque 4), no como inversión.
-    inversiones = Inversion.objects.filter(
-        usuario_id__in=miembros_ids
-    ).exclude(tipo='DEPOSITO')
-    total_inversiones = sum(inv.valor_total_actual for inv in inversiones)
-    num_inversiones = inversiones.count()
-
-    # ── 4. Evolución: liquidez actual ──
+    # ── 2. Evolución: liquidez actual ──
     # Se reutiliza el mismo motor que la vista de Evolución para que el dashboard
     # no dé otra cifra: los depósitos son dinero disponible y cuentan como
     # liquidez (y el helper evita contarlos dos veces si están ligados a un fondo).
-    ultimo_mes_con_saldo = None
-    for m in range(mes, 0, -1):
-        if SaldoRealFondo.objects.filter(fondo__hogar=hogar, año=anio, mes=m).exists():
-            ultimo_mes_con_saldo = m
-            break
-
-    saldos = saldos_del_mes(hogar, anio, ultimo_mes_con_saldo) if ultimo_mes_con_saldo else []
+    # El último mes con saldos puede ser del año pasado: el 1 de enero nadie ha
+    # apuntado nada todavía, y mirar solo el año en curso dejaba el patrimonio
+    # a cero hasta el primer apunte.
+    datos_saldos = DatosSaldos(hogar)
+    ultimo_con_saldo = datos_saldos.ultimo_mes_con_saldos(anio, mes)
+    saldos = saldos_del_mes(hogar, *ultimo_con_saldo, datos=datos_saldos) if ultimo_con_saldo else []
     # Sin saldos registrados aún los depósitos siguen siendo líquidos: se valoran
     # al mes en curso.
-    fecha_depositos = _fecha_corte_mes(anio, ultimo_mes_con_saldo or mes)
     liquidez_real, patrimonio_real = _saldos_liquidez_patrimonio(
-        saldos, hogar=hogar, fecha_depositos=fecha_depositos,
+        saldos, hogar=hogar, datos=datos_saldos,
+        fecha_depositos=_fecha_corte_mes(*(ultimo_con_saldo or (anio, mes))),
     )
+    mes_liquidez_nombre = None
+    if ultimo_con_saldo:
+        mes_liquidez_nombre = NOMBRE_MES[ultimo_con_saldo[1]]
+        if ultimo_con_saldo[0] != anio:
+            mes_liquidez_nombre += f' de {ultimo_con_saldo[0]}'
 
-    # ── 4b. Propiedades ──
-    propiedades = Propiedad.objects.filter(hogar=hogar, activo=True)
-    num_propiedades = propiedades.count()
+    # ── 3. Propiedades ──
+    propiedades = list(Propiedad.objects.filter(hogar=hogar, activo=True))
     patrimonio_inmuebles = sum(p.patrimonio_neto for p in propiedades)
-
-    # ── 5. Alertas — now shown via bell icon, not inline ──
-    # (still passed for context but not rendered in the page body)
-
-    # ── 6. Datos para el donut chart (JS) ──
-    donut_data = []
-    if flujo['ingreso_base_hogar'] > 0:
-        base = float(flujo['ingreso_base_hogar'])
-        segments = [
-            ('Gastos', float(flujo['total_gastos_all']), '#ff4d4d'),
-            ('Ahorro', float(flujo['total_ahorro']), '#00d1ff'),
-            ('Inversión', float(flujo['total_inversion']), '#a259ff'),
-            ('Libre', float(flujo['libre_total']), '#ffaa00'),
-        ]
-        for label, val, color in segments:
-            if val > 0:
-                donut_data.append({
-                    'label': label,
-                    'value': round(val, 2),
-                    'pct': round(val / base * 100, 1),
-                    'color': color,
-                })
-
-    # ── 7. Module cards data ──
-    modulos = [
-        {
-            'icono': '💰', 'titulo': 'Ingresos',
-            'metrica': f'€{flujo["ingreso_base_puro_hogar"]:,.2f}/mes',
-            'sub': f'{num_fuentes} fuente{"s" if num_fuentes != 1 else ""} activa{"s" if num_fuentes != 1 else ""}',
-            'color': '#00ff88',
-            'link': '/finanzas/ingresos/',
-        },
-        {
-            'icono': '📋', 'titulo': 'Presupuesto',
-            'metrica': f'€{flujo["total_gastos_all"]:,.2f}/mes',
-            'sub': f'{num_partidas} partida{"s" if num_partidas != 1 else ""}',
-            'color': '#ff4d4d',
-            'link': '/finanzas/gastos/',
-        },
-        {
-            'icono': '🔀', 'titulo': 'Distribución',
-            'metrica': f'{flujo["tasa_ahorro"]}% ahorro',
-            'sub': f'{num_fondos} fondo{"s" if num_fondos != 1 else ""} · {num_reglas} regla{"s" if num_reglas != 1 else ""}',
-            'color': '#a259ff',
-            'link': '/finanzas/distribucion/',
-        },
-        {
-            'icono': '📈', 'titulo': 'Evolución',
-            'metrica': f'€{liquidez_real:,.0f}' if liquidez_real > 0 else '—',
-            'sub': 'Liquidez actual' if liquidez_real > 0 else 'Sin datos aún',
-            'color': '#00d1ff',
-            'link': '/finanzas/evolucion/',
-        },
-        {
-            'icono': '📊', 'titulo': 'Inversiones',
-            'metrica': f'€{total_inversiones:,.2f}' if total_inversiones > 0 else '—',
-            'sub': f'{num_inversiones} activo{"s" if num_inversiones != 1 else ""}',
-            'color': '#b266ff',
-            'link': '/finanzas/inversiones/',
-        },
-        {
-            'icono': '🏦', 'titulo': 'Cuentas',
-            'metrica': f'{num_cuentas} cuenta{"s" if num_cuentas != 1 else ""}',
-            'sub': f'{num_tarjetas} tarjeta{"s" if num_tarjetas != 1 else ""}',
-            'color': '#ffaa00',
-            'link': '/finanzas/gestionar/',
-        },
-        {
-            'icono': '🏡', 'titulo': 'Propiedades',
-            'metrica': f'€{patrimonio_inmuebles:,.0f}' if num_propiedades > 0 else '—',
-            'sub': f'{num_propiedades} inmueble{"s" if num_propiedades != 1 else ""} · patrimonio neto' if num_propiedades > 0 else 'Sin propiedades registradas',
-            'color': '#e67e22',
-            'link': '/finanzas/propiedades/',
-        },
-    ]
 
     # Capital líquido total del hogar = liquidez disponible: saldo de los fondos
     # (común + ahorro) del último mes con datos + el valor de los depósitos.
@@ -308,9 +223,9 @@ def dashboard_view(request):
     # Ahorro esperado: lo que debería quedar. Mensual y anual son cifras
     # distintas y las dos hacen falta — la paga extra no llega todos los meses,
     # pero es dinero del año.
-    ahorro = ahorro_esperado(hogar, anio)
+    ahorro = ahorro_esperado(hogar, anio, datos=datos_reparto)
 
-    # ── 8. El mes REAL, según tus movimientos ──
+    # ── 4. El mes REAL, según tus movimientos ──
     # Lo de arriba es el plan; esto es lo que está pasando. Sale del mismo
     # panel que Extractos para que las dos pantallas digan las mismas cifras.
     real = resumen_del_mes(hogar, request)
@@ -342,7 +257,7 @@ def dashboard_view(request):
         'salud': indicadores(
             hogar, liquidez=liquidez_real, inversiones=inversiones_patrimonio,
             ingreso_mensual=ahorro['ingresos_mensuales'], gasto_mensual=ahorro['gastos_mensuales'],
-            tasa_ahorro=salud_tasa,
+            tasa_ahorro=salud_tasa, propiedades=propiedades,
         ),
         'ahorro': ahorro,
         'real': real,
@@ -354,15 +269,11 @@ def dashboard_view(request):
         'salud_tasa': salud_tasa,
         'salud_semaforo': salud_semaforo,
         'salud_texto': salud_texto,
-        'modulos': modulos,
-        'donut_data': donut_data,
         'liquidez_real': liquidez_real,
         'patrimonio_real': patrimonio_real,
-        'total_inversiones': total_inversiones,
         'capital_liquido_total': capital_liquido_total,
         'patrimonio_inmuebles': patrimonio_inmuebles,
-        'num_propiedades': num_propiedades,
-        'mes_liquidez_nombre': NOMBRE_MES[ultimo_mes_con_saldo] if ultimo_mes_con_saldo else None,
+        'mes_liquidez_nombre': mes_liquidez_nombre,
     }
     return render(request, 'ui/dashboard.html', context)
 
@@ -380,6 +291,7 @@ def api_notificaciones(request):
 
 
 @login_required
+@require_POST
 def api_descartar_notificacion(request):
     profile, hogar = _get_hogar(request)
     if not hogar:
@@ -399,6 +311,7 @@ def api_descartar_notificacion(request):
 
 
 @login_required
+@require_POST
 def api_descartar_todas(request):
     profile, hogar = _get_hogar(request)
     if not hogar:

@@ -19,6 +19,7 @@ from django.views.generic import UpdateView
 
 from . import cotizaciones
 from .parsing import parse_decimal, parse_fecha
+from .peticion import destino_seguro
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +177,7 @@ def detalle_cuenta(request, cuenta_id):
     })
 
 @login_required
+@require_POST
 def eliminar_cuenta(request, cuenta_id):
     cuenta = get_object_or_404(CuentaBancaria, id=cuenta_id, usuario=request.user)
     cuenta.delete()
@@ -255,6 +257,7 @@ def detalle_tarjeta(request, tarjeta_id):
     })
 
 @login_required
+@require_POST
 def eliminar_tarjeta(request, tarjeta_id):
     tarjeta = get_object_or_404(TarjetaCredito, id=tarjeta_id, usuario=request.user)
     tarjeta.delete()
@@ -467,7 +470,10 @@ class InversionUpdateView(LoginRequiredMixin, UpdateView):
                     inversion=form.instance,
                     defaults={'valor_unitario': valor_manual, 'fuente': 'Manual'}
                 )
-        else:
+        elif {'ticker', 'actualizable'} & set(form.changed_data):
+            # El precio guardado solo deja de valer si ahora se cotiza otra
+            # cosa. Borrarlo siempre dejaba el activo a 0 € hasta el siguiente
+            # refresco por haberle cambiado, por ejemplo, el nombre.
             ValorActualInversion.objects.filter(inversion=form.instance).delete()
         return response
 
@@ -545,6 +551,8 @@ def _inversiones_visibles(user):
 def _filtrar_por_cartera(qs, user, cartera_id):
     """La cartera es a nivel de COMPRA, así que incluye los activos que tengan
     al menos una compra asignada a esa cartera (no solo la "cartera por defecto")."""
+    if not str(cartera_id).isdigit():
+        return qs.none()  # una URL escrita a mano, no una cartera
     return qs.filter(
         usuario=user,
         movimientos__grupo_id=cartera_id,
@@ -1012,7 +1020,7 @@ def carteras_inversion(request):
         accion = request.POST.get('accion')
         if accion == 'crear':
             nombre = (request.POST.get('nombre') or '').strip()
-            color = (request.POST.get('color') or '#2d6a4f').strip()
+            color = (request.POST.get('color') or '#2f6fe0').strip()
             if nombre:
                 if GrupoInversion.objects.filter(usuario=request.user, nombre=nombre).exists():
                     messages.error(request, f'Ya tienes una cartera llamada «{nombre}».')
@@ -1094,8 +1102,7 @@ def inversiones_accion_masiva(request):
     else:
         messages.error(request, 'Acción no reconocida.')
 
-    destino = request.POST.get('next') or str(reverse_lazy('finanzas:listar'))
-    return redirect(destino)
+    return redirect(destino_seguro(request, request.POST.get('next'), reverse_lazy('finanzas:listar')))
 
 
 # ──────────────────────────────────────────────────────────────────────

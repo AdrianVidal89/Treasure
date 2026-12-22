@@ -168,13 +168,13 @@ function simular(o, g) {
                 // Se vende el coche (y se cancela lo que quede del préstamo) y,
                 // ese mismo mes, empieza el siguiente ciclo con uno nuevo.
                 pagos[fin] += deudaMes[fin] - valorMes[fin];
-                eventos.push({mes: fin, texto: 'Vendes por ' + Math.round(valorMes[fin]).toLocaleString('es-ES') +
-                    ' €' + (deudaMes[fin] > 0.5 ? ', cancelas ' + Math.round(deudaMes[fin]).toLocaleString('es-ES') + ' € de préstamo' : '') +
+                eventos.push({mes: fin, texto: 'Vendes por ' + Math.round(valorMes[fin]).toLocaleString('es-ES', {useGrouping: 'always'}) +
+                    ' €' + (deudaMes[fin] > 0.5 ? ', cancelas ' + Math.round(deudaMes[fin]).toLocaleString('es-ES', {useGrouping: 'always'}) + ' € de préstamo' : '') +
                     ' y compras otro'});
             }
         }
         if (financiado && deudaMes[H] > 0.5) {
-            avisos.push('Al final del periodo aún debes ' + Math.round(deudaMes[H]).toLocaleString('es-ES') + ' € del préstamo: cuentan como coste.');
+            avisos.push('Al final del periodo aún debes ' + Math.round(deudaMes[H]).toLocaleString('es-ES', {useGrouping: 'always'}) + ' € del préstamo: cuentan como coste.');
         }
     } else if (!o.quedarse) {
         // Leasing que devuelves: al acabar, otro contrato igual con un coche nuevo.
@@ -188,7 +188,7 @@ function simular(o, g) {
             const f = subida(ini);
             const cuotaCiclo = Math.max(num(o.cuota), 0) * f;
             if (ini === 0) cuota = cuotaCiclo;
-            else eventos.push({mes: ini, texto: 'Devuelves el coche y firmas otro leasing' + (inflacion ? ' (cuota ' + Math.round(cuotaCiclo).toLocaleString('es-ES') + ' €)' : '')});
+            else eventos.push({mes: ini, texto: 'Devuelves el coche y firmas otro leasing' + (inflacion ? ' (cuota ' + Math.round(cuotaCiclo).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €)' : '')});
             const pagoInicial = (Math.max(num(o.entrada), 0) + gastos) * f;
             pagos[ini] += pagoInicial;
             for (let m = ini + 1; m <= fin; m++) pagos[m] += cuotaCiclo;
@@ -217,8 +217,8 @@ function simular(o, g) {
             }
         }
         if (exceso > 0) {
-            avisos.push('Haces ' + Math.round(km - contratados).toLocaleString('es-ES') +
-                        ' km/año más de los contratados: ' + Math.round(exceso).toLocaleString('es-ES') + ' € al devolverlo.');
+            avisos.push('Haces ' + Math.round(km - contratados).toLocaleString('es-ES', {useGrouping: 'always'}) +
+                        ' km/año más de los contratados: ' + Math.round(exceso).toLocaleString('es-ES', {useGrouping: 'always'}) + ' € al devolverlo.');
         }
         if (H > meses) {
             avisos.push('El contrato dura ' + meses + ' meses: en ' + H + ' meses firmas ' + Math.ceil(H / meses) +

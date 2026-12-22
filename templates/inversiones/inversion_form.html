@@ -7,7 +7,7 @@
 <style>
 .inv-form {
     background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-    padding: 32px; box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    padding: 32px; box-shadow: 0 1px 2px rgba(17,26,51,.06);
 }
 .inv-form .fg { margin-bottom: 20px; }
 .inv-form label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
@@ -23,7 +23,7 @@
 .inv-form select { -webkit-appearance: auto; appearance: auto; }
 .inv-form input[type="date"] { -webkit-appearance: none; min-width: 0; }
 .inv-form select:focus, .inv-form input:focus {
-    outline: none; border-color: var(--primary-color); box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    outline: none; border-color: var(--primary-color); box-shadow: 0 1px 2px rgba(17,26,51,.06);
 }
 /* Rejillas: los inputs se alinean abajo, así una etiqueta de 2 líneas no descuadra la fila */
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: end; }
@@ -290,13 +290,22 @@ searchInput.addEventListener('input', function() {
                     resultsDiv.innerHTML = '<div class="ticker-loading">Sin resultados. Puedes escribir el ticker manualmente.</div>';
                     return;
                 }
-                resultsDiv.innerHTML = data.results.map(r => `
-                    <div class="ticker-item" onclick="selectTicker('${r.symbol}', '${(r.nombre || '').replace(/'/g, "\\'")}', '${r.exchange}', '${r.tipo}')">
-                        <div class="ticker-item-symbol">${r.symbol}</div>
-                        <div class="ticker-item-name">${r.nombre}</div>
-                        <div class="ticker-item-meta">${r.exchange}${r.tipo ? ' · ' + r.tipo : ''}</div>
-                    </div>
-                `).join('');
+                // Los nombres vienen de fuera (Yahoo): van como texto, nunca como HTML.
+                resultsDiv.replaceChildren(...data.results.map(r => {
+                    const linea = (clase, texto) => {
+                        const d = document.createElement('div');
+                        d.className = clase; d.textContent = texto;
+                        return d;
+                    };
+                    const item = linea('ticker-item', '');
+                    item.append(
+                        linea('ticker-item-symbol', r.symbol || ''),
+                        linea('ticker-item-name', r.nombre || ''),
+                        linea('ticker-item-meta', [r.exchange, r.tipo].filter(Boolean).join(' · ')),
+                    );
+                    item.addEventListener('click', () => selectTicker(r.symbol, r.nombre || '', r.exchange, r.tipo));
+                    return item;
+                }));
             })
             .catch(() => {
                 resultsDiv.innerHTML = '<div class="ticker-loading">Error de conexión. Escribe el ticker manualmente.</div>';

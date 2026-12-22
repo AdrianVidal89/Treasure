@@ -26,7 +26,7 @@ class UserProfile(models.Model):
 
     TEMA_CHOICES = [
         ('claro', 'Claro'),
-        ('black', 'Black'),
+        ('black', 'Medianoche'),
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE)

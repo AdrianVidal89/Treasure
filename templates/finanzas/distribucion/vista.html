@@ -586,13 +586,13 @@
             <div class="fg">
                 <label>Color</label>
                 <div class="color-row" id="regla-color-row">
-                    <button type="button" class="cdot active" style="background:#2d6a4f;" onclick="selC(this,'#2d6a4f','regla')"></button>
-                    <button type="button" class="cdot" style="background:#2c5f7a;" onclick="selC(this,'#2c5f7a','regla')"></button>
-                    <button type="button" class="cdot" style="background:#1b4332;" onclick="selC(this,'#1b4332','regla')"></button>
-                    <button type="button" class="cdot" style="background:#b4442e;" onclick="selC(this,'#b4442e','regla')"></button>
-                    <button type="button" class="cdot" style="background:#b7791f;" onclick="selC(this,'#b7791f','regla')"></button>
+                    <button type="button" class="cdot active" style="background:#2f6fe0;" onclick="selC(this,'#2f6fe0','regla')"></button>
+                    <button type="button" class="cdot" style="background:#12998a;" onclick="selC(this,'#12998a','regla')"></button>
+                    <button type="button" class="cdot" style="background:#7a5be0;" onclick="selC(this,'#7a5be0','regla')"></button>
+                    <button type="button" class="cdot" style="background:#cf4a86;" onclick="selC(this,'#cf4a86','regla')"></button>
+                    <button type="button" class="cdot" style="background:#c4850c;" onclick="selC(this,'#c4850c','regla')"></button>
                 </div>
-                <input type="hidden" name="color" id="color-regla" value="#2d6a4f">
+                <input type="hidden" name="color" id="color-regla" value="#2f6fe0">
             </div>
             <div class="modal-actions">
                 <button type="button" onclick="cerrar('modal-regla')" class="btn btn-secondary">Cancelar</button>
@@ -792,7 +792,7 @@
 }
 .persona-top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
 .persona-id { display:flex; align-items:center; gap:9px; min-width:0; }
-.persona-dot { width:12px; height:12px; border-radius:50%; background:var(--uc); box-shadow: 0 1px 2px rgba(28,35,33,.06); flex-shrink:0; }
+.persona-dot { width:12px; height:12px; border-radius:50%; background:var(--uc); box-shadow: 0 1px 2px rgba(17,26,51,.06); flex-shrink:0; }
 .persona-nombre { font-size:1.05rem; font-weight:700; color:var(--text-color); }
 .persona-libre { text-align:right; }
 .persona-libre-lbl { display:block; font-size:0.62rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
@@ -815,7 +815,7 @@
 /* ── Listas dentro de modales ── */
 .regla-pill { background:var(--dark-bg); border-left:3px solid; border-radius:var(--radius); padding:12px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:12px; transition:transform .18s ease, box-shadow .18s ease, opacity .18s ease; }
 #reglas-lista.reordenando { position:relative; }
-.regla-pill.arrastrando { opacity:0.92; cursor:grabbing; box-shadow:0 12px 28px rgba(28,35,33,.22); transform:scale(1.02); z-index:30; position:relative; }
+.regla-pill.arrastrando { opacity:0.92; cursor:grabbing; box-shadow:0 12px 28px rgba(17,26,51,.22); transform:scale(1.02); z-index:30; position:relative; }
 .regla-pill.hueco { opacity:0.35; }
 .regla-drag-handle { display:flex; align-items:center; color:var(--muted); flex-shrink:0; cursor:grab; touch-action:none; padding:2px; border-radius:6px; transition:background .15s, color .15s; }
 .regla-drag-handle:hover { color:var(--primary-color); background:color-mix(in srgb, var(--primary-color) 10%, transparent); }
@@ -840,14 +840,14 @@
 .color-row { display:flex; gap:10px; margin-top:6px; }
 .cdot { width:32px; height:32px; border-radius:50%; border:3px solid transparent; cursor:pointer; transition:all .2s; }
 .cdot:hover { transform:scale(1.15); }
-.cdot.active { border-color:var(--border); box-shadow: 0 1px 2px rgba(28,35,33,.06); }
+.cdot.active { border-color:var(--border); box-shadow: 0 1px 2px rgba(17,26,51,.06); }
 .gasto-check { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--surface-2); font-size:0.85rem; color:var(--text-color); cursor:pointer; }
 .gasto-check input { width:18px; height:18px; accent-color:var(--success); }
 
 /* ── Modales ── */
-.modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:2000; justify-content:center; align-items:center;  padding:16px; }
+.modal-overlay { display:none; position:fixed; inset:0; background:var(--velo); z-index:2000; justify-content:center; align-items:center;  padding:16px; }
 .modal-overlay.modal-list { z-index:1900; align-items:flex-start; padding-top:6vh; }
-.modal-box { border:1px solid var(--primary-color); padding:28px; box-shadow: 0 1px 2px rgba(28,35,33,.06); max-width:460px; width:92%; max-height:90vh; overflow-y:auto; }
+.modal-box { border:1px solid var(--primary-color); padding:28px; box-shadow: 0 1px 2px rgba(17,26,51,.06); max-width:460px; width:92%; max-height:90vh; overflow-y:auto; }
 .modal-box-wide { max-width:720px; padding:22px 24px; }
 .modal-box h2 { color:var(--primary-color); margin-top:0; font-size:1.05rem; }
 .modal-box .fg { margin-bottom:14px; }
@@ -1061,7 +1061,7 @@ function abrirModalRegla(){
     document.getElementById('regla-usuario').value='';
     document.getElementById('regla-solo-mes').value='';
     setTipoR('porcentaje');
-    selCByVal('regla','#2d6a4f');
+    selCByVal('regla','#2f6fe0');
     document.getElementById('modal-regla').style.display='flex';
 }
 function editarRegla(id,nombre,tipo,pct,fijo,fondoId,userId,color,soloMes){

@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils.functional import cached_property
 from decimal import Decimal
 from datetime import date
 ### Modulo general de finanzas ###
@@ -155,8 +156,10 @@ class GrupoInversion(models.Model):
     # independencia de la plataforma. Se valora sobre las unidades compradas al
     # precio actual del activo. No descuenta ventas (es una agrupación de compras).
 
+    @cached_property
     def _compras(self):
-        return (
+        """Las compras de la cartera, leídas una vez para todas sus cifras."""
+        return list(
             MovimientoInversion.objects
             .filter(grupo=self, tipo=MovimientoInversion.COMPRA)
             .select_related('inversion', 'inversion__valor_actual')
@@ -165,14 +168,14 @@ class GrupoInversion(models.Model):
     @property
     def total_aportado(self):
         total = Decimal('0')
-        for m in self._compras():
+        for m in self._compras:
             total += (m.cantidad * m.precio_unitario) + (m.comision or Decimal('0'))
         return total
 
     @property
     def valor_cartera(self):
         total = Decimal('0')
-        for m in self._compras():
+        for m in self._compras:
             try:
                 precio = m.inversion.valor_actual.valor_unitario
             except AttributeError:
@@ -191,11 +194,11 @@ class GrupoInversion(models.Model):
 
     @property
     def num_activos(self):
-        return self._compras().values('inversion_id').distinct().count()
+        return len({m.inversion_id for m in self._compras})
 
     @property
     def num_compras(self):
-        return self._compras().count()
+        return len(self._compras)
 
 
 def posicion_desde_movimientos(movimientos, valor_unitario=None):
@@ -1403,23 +1406,30 @@ class FondoFamiliar(models.Model):
 
     # --- Integración con módulo de inversiones ---
 
+    @cached_property
+    def _cartera(self):
+        """(valor, aportado) de los activos del fondo, con los movimientos ya
+        leídos: antes cada cifra de cada activo era su propia consulta, y la
+        pantalla de fondos pide estas cifras varias veces."""
+        valor = aportado = Decimal('0')
+        for inv in (self.inversiones.exclude(tipo='DEPOSITO')
+                    .select_related('valor_actual').prefetch_related('movimientos')):
+            try:
+                unitario = inv.valor_actual.valor_unitario
+            except AttributeError:
+                unitario = None
+            pos = posicion_desde_movimientos(inv.movimientos.all(), unitario)
+            valor += pos['valor_total_actual']
+            aportado += pos['valor_aportado']
+        return valor, aportado
+
     @property
     def valor_cartera(self):
-        if self.tipo_fondo != 'inversion':
-            return None
-        return sum(
-            (inv.valor_total_actual or Decimal('0'))
-            for inv in self.inversiones.exclude(tipo='DEPOSITO').select_related('valor_actual').all()
-        )
+        return self._cartera[0] if self.tipo_fondo == 'inversion' else None
 
     @property
     def total_aportado_cartera(self):
-        if self.tipo_fondo != 'inversion':
-            return None
-        return sum(
-            (inv.valor_aportado or Decimal('0'))
-            for inv in self.inversiones.exclude(tipo='DEPOSITO').all()
-        )
+        return self._cartera[1] if self.tipo_fondo == 'inversion' else None
 
     @property
     def rentabilidad_cartera(self):
@@ -1558,8 +1568,9 @@ class SubsobreFondo(models.Model):
                 limites_bloque = presupuesto.por_bloque(self.fondo.hogar_id)
             return limites_bloque.get(self.bloque) or Decimal('0')
 
-        partidas = self.partidas_vinculadas.filter(activo=True)
-        if partidas.exists():
+        # Se filtra en Python para aprovechar el prefetch del motor.
+        partidas = [p for p in self.partidas_vinculadas.all() if p.activo]
+        if partidas:
             return sum(p.importe_mensual for p in partidas)
         return self.importe_manual or Decimal('0')
 

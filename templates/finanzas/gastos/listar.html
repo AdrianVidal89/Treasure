@@ -11,17 +11,17 @@
     border-radius: 16px;
     cursor: pointer;
     transition: all 0.3s ease;
-    box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    box-shadow: 0 1px 2px rgba(17,26,51,.06);
     position: relative;
 }
 .gasto-card:hover {
     border-color: var(--border-strong);
-    box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    box-shadow: 0 1px 2px rgba(17,26,51,.06);
     transform: translateY(-2px);
 }
 .gasto-card.tipo-fijo { border-left: 3px solid var(--warning); }
-.gasto-card.tipo-anual { border-left: 3px solid var(--info); }
-.gasto-card.tipo-variable { border-left: 3px solid var(--primary-color); }
+.gasto-card.tipo-anual { border-left: 3px solid var(--tipo-anual); }
+.gasto-card.tipo-variable { border-left: 3px solid var(--tipo-variable); }
 .gasto-card.tipo-discrecional { border-left: 3px solid var(--accent-alt); }
 
 .gasto-card-header {
@@ -174,7 +174,7 @@
     position: fixed;
     top: 0; left: 0;
     width: 100%; height: 100%;
-    background: rgba(0,0,0,0.75);
+    background: var(--velo);
     z-index: 2000;
     justify-content: center;
     align-items: center;
@@ -185,7 +185,7 @@
     border: 1px solid var(--primary-color);
     border-radius: 20px;
     padding: 36px;
-    box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    box-shadow: 0 1px 2px rgba(17,26,51,.06);
     max-width: 440px;
     width: 92%;
 }
@@ -207,7 +207,7 @@
 }
 .modal-box select:focus, .modal-box input:focus {
     outline: none; border-color: var(--primary-color);
-    box-shadow: 0 1px 2px rgba(28,35,33,.06);
+    box-shadow: 0 1px 2px rgba(17,26,51,.06);
 }
 .modal-btns { display: flex; gap: 12px; margin-top: 20px; }
 
@@ -246,10 +246,10 @@
 /* ===== Vista por miembro ===== */
 .pm-lista { display:flex; flex-direction:column; gap:14px; margin-bottom:28px; }
 .pm-card { background:var(--surface); border:1px solid var(--border); border-radius:18px; overflow:hidden;
-    box-shadow:0 1px 2px rgba(28,35,33,.06); transition:border-color .2s, box-shadow .2s; position:relative; }
+    box-shadow:0 1px 2px rgba(17,26,51,.06); transition:border-color .2s, box-shadow .2s; position:relative; }
 .pm-card::before { content:""; position:absolute; inset:0 auto 0 0; width:4px; background:var(--uc); }
 .pm-card:hover { border-color:var(--border-strong); }
-.pm-card.open { box-shadow:0 6px 24px rgba(28,35,33,.08); }
+.pm-card.open { box-shadow:0 6px 24px rgba(17,26,51,.08); }
 .pm-head { all:unset; box-sizing:border-box; width:100%; cursor:pointer; display:grid;
     grid-template-columns:auto 1fr auto auto auto; align-items:center; gap:14px; padding:18px 20px 16px 24px; }
 .pm-head:focus-visible { outline:2px solid var(--primary-color); outline-offset:-2px; border-radius:18px; }
@@ -272,8 +272,8 @@
 .pm-seg { background:var(--c); }
 .pm-seg + .pm-seg { border-left:2px solid var(--surface); }
 .pm-c-fijo { --c:var(--warning); }
-.pm-c-anual { --c:var(--info); }
-.pm-c-variable { --c:var(--primary-color); }
+.pm-c-anual { --c:var(--tipo-anual); }
+.pm-c-variable { --c:var(--tipo-variable); }
 .pm-c-discrecional { --c:var(--accent-alt); }
 .pm-body { display:none; padding:4px 20px 20px 24px; border-top:1px solid var(--border); }
 .pm-card.open .pm-body { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px,100%),1fr)); gap:14px 22px; animation:pmIn .25s ease; }
@@ -331,9 +331,9 @@
             {% if total_mensual %}
             <span class="gpres-seg" style="--c:var(--warning); width:{% widthratio total_fijos total_mensual 100 %}%;"
                   title="Fijos: {{ total_fijos|euro }}"></span>
-            <span class="gpres-seg" style="--c:var(--info); width:{% widthratio total_provision total_mensual 100 %}%;"
+            <span class="gpres-seg" style="--c:var(--tipo-anual); width:{% widthratio total_provision total_mensual 100 %}%;"
                   title="Provisión de anuales: {{ total_provision|euro }}"></span>
-            <span class="gpres-seg" style="--c:var(--primary-color); width:{% widthratio total_variables total_mensual 100 %}%;"
+            <span class="gpres-seg" style="--c:var(--tipo-variable); width:{% widthratio total_variables total_mensual 100 %}%;"
                   title="Variables: {{ total_variables|euro }}"></span>
             <span class="gpres-seg" style="--c:var(--accent-alt); width:{% widthratio total_discrecionales total_mensual 100 %}%;"
                   title="Discrecionales: {{ total_discrecionales|euro }}"></span>
@@ -346,13 +346,13 @@
                 <span class="gpres-bloque-val">{{ total_fijos|euro }}</span>
                 <span class="gpres-bloque-pct">{% if total_mensual %}{% widthratio total_fijos total_mensual 100 %}%{% else %}—{% endif %}</span>
             </div>
-            <div class="gpres-bloque" style="--c:var(--info);">
+            <div class="gpres-bloque" style="--c:var(--tipo-anual);">
                 <span class="gpres-bloque-lbl">Provisión</span>
                 <span class="gpres-bloque-val">{{ total_provision|euro }}</span>
                 <span class="gpres-bloque-pct">{% if total_mensual %}{% widthratio total_provision total_mensual 100 %}%{% else %}—{% endif %}</span>
                 <span class="gpres-bloque-nota">{{ total_anuales_anual|euro:0 }} al año</span>
             </div>
-            <div class="gpres-bloque" style="--c:var(--primary-color);">
+            <div class="gpres-bloque" style="--c:var(--tipo-variable);">
                 <span class="gpres-bloque-lbl">Variables</span>
                 <span class="gpres-bloque-val">{{ total_variables|euro }}</span>
                 <span class="gpres-bloque-pct">{% if total_mensual %}{% widthratio total_variables total_mensual 100 %}%{% else %}—{% endif %}</span>
@@ -498,7 +498,7 @@
     {% endif %}
 
     <!-- GASTOS ANUALES -->
-    <div class="section-label" style="color: var(--info);"> Gastos Anuales &mdash; {{ total_provision|euro:2 }}/mes provision
+    <div class="section-label" style="color: var(--tipo-anual);"> Gastos Anuales &mdash; {{ total_provision|euro:2 }}/mes provision
         <a href="{% url 'finanzas:crear_partida' %}?bloque=anual" class="poner-techo"
            title="Declara cuánto quieres gastar en este bloque en total, sin repartirlo por categorías">
             {% if techo_anual %}Techo: {{ techo_anual|euro:0 }}/mes{% else %}+ Poner techo al bloque{% endif %}
@@ -513,7 +513,7 @@
                     <div class="gasto-card-count"><span class="chevron">&#9654;</span> {{ grupo.num_partidas }} partida{{ grupo.num_partidas|pluralize:"s" }}</div>
                 </div>
                 <div style="text-align: right;">
-                    <div class="gasto-card-monto" style="color: var(--info);">{{ grupo.subtotal_mensual|euro:2 }}</div>
+                    <div class="gasto-card-monto" style="color: var(--tipo-anual);">{{ grupo.subtotal_mensual|euro:2 }}</div>
                     <div class="gasto-card-sub">/mes &middot; {{ grupo.subtotal_anual|euro:0 }}/a</div>
                 </div>
             </div>
@@ -529,7 +529,7 @@
                     </div>
                     <div class="gasto-partida-right">
                         <div class="gasto-partida-monto-box">
-                            <div class="gasto-partida-importe" style="color: var(--info);">{{ p.importe|euro:2 }}<span style="font-size:0.6rem;color:var(--muted);">/{{ p.get_periodicidad_display|lower }}</span></div>
+                            <div class="gasto-partida-importe" style="color: var(--tipo-anual);">{{ p.importe|euro:2 }}<span style="font-size:0.6rem;color:var(--muted);">/{{ p.get_periodicidad_display|lower }}</span></div>
                             <div class="gasto-partida-equiv">&rarr; {{ p.importe_mensual|euro:2 }}/mes</div>
                         </div>
                         <a href="{% url 'finanzas:editar_partida' p.id %}" class="gasto-action-btn" title="Editar"><svg class="icon"><use href="#i-edit"/></svg></a>
@@ -549,7 +549,7 @@
     {% endif %}
 
     <!-- GASTOS VARIABLES -->
-    <div class="section-label" style="color: var(--primary-color);"> Gastos Variables &mdash; {{ total_variables|euro:2 }}/mes
+    <div class="section-label" style="color: var(--tipo-variable);"> Gastos Variables &mdash; {{ total_variables|euro:2 }}/mes
         <a href="{% url 'finanzas:crear_partida' %}?bloque=variable" class="poner-techo"
            title="Declara cuánto quieres gastar en este bloque en total, sin repartirlo por categorías">
             {% if techo_variable %}Techo: {{ techo_variable|euro:0 }}/mes{% else %}+ Poner techo al bloque{% endif %}
@@ -564,7 +564,7 @@
                     <div class="gasto-card-count"><span class="chevron">&#9654;</span> {{ grupo.num_partidas }} partida{{ grupo.num_partidas|pluralize:"s" }}</div>
                 </div>
                 <div>
-                    <div class="gasto-card-monto" style="color: var(--primary-color);">{{ grupo.subtotal_mensual|euro:2 }}</div>
+                    <div class="gasto-card-monto" style="color: var(--tipo-variable);">{{ grupo.subtotal_mensual|euro:2 }}</div>
                     <div class="gasto-card-sub">/mes</div>
                 </div>
             </div>
@@ -580,7 +580,7 @@
                     </div>
                     <div class="gasto-partida-right">
                         <div class="gasto-partida-monto-box">
-                            <div class="gasto-partida-importe" style="color: var(--primary-color);">{{ p.importe|euro:2 }}{% if p.periodicidad != 'mensual' %}<span style="font-size:0.6rem;color:var(--muted);">/{{ p.get_periodicidad_display|lower }}</span>{% endif %}</div>
+                            <div class="gasto-partida-importe" style="color: var(--tipo-variable);">{{ p.importe|euro:2 }}{% if p.periodicidad != 'mensual' %}<span style="font-size:0.6rem;color:var(--muted);">/{{ p.get_periodicidad_display|lower }}</span>{% endif %}</div>
                             {% if p.periodicidad != 'mensual' %}<div class="gasto-partida-equiv">&rarr; {{ p.importe_mensual|euro:2 }}/mes</div>{% endif %}
                         </div>
                         <a href="{% url 'finanzas:editar_partida' p.id %}" class="gasto-action-btn" title="Editar"><svg class="icon"><use href="#i-edit"/></svg></a>
