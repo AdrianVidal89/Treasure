@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.http import JsonResponse
+from django.db import transaction
 from django.urls import reverse
 from decimal import Decimal
 
@@ -17,6 +18,7 @@ from .mapa import ingresos_en_otras, mapa_del_dinero
 from .peticion import anio_valido
 from .colores import color_valido
 from .signals import _congelar_antes_de_cambiar
+from .views_fondos import _gastos_con_cuenta
 
 MESES = [
     (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
@@ -124,8 +126,24 @@ def vista_distribucion(request):
     activos = {ss['id'] for fa in datos['fondos_aportaciones'] for ss in fa['subsobres']}
     movimientos_parados = [] if solo_lectura else [
         ss for ss in SubsobreFondo.objects.filter(fondo__hogar=hogar, activo=True)
-        .select_related('fondo', 'fondo_destino') if ss.id not in activos
+        .select_related('fondo', 'fondo_destino')
+        .prefetch_related('partidas_vinculadas', 'partidas_excluidas__categoria')
+        if ss.id not in activos
     ]
+    for ss in movimientos_parados:
+        ss.gastos_ids = [p.id for p in ss.elegidas]
+        ss.menos_ids = [p.id for p in ss.excluidas]
+
+    # Para elegir gastos uno a uno al mandar dinero: qué suma cada uno, en qué
+    # bloque está y qué cuenta lo paga ahora.
+    gastos_a_elegir = {} if solo_lectura else {
+        'bloques': [{'id': b, 'nombre': n, 'total': float(datos.get('limites_bloque', {}).get(b) or 0)}
+                    for b, n in SubsobreFondo._meta.get_field('bloque').choices],
+        'gastos': [{'id': g.id, 'nombre': g.nombre, 'bloque': g.tipo_bloque,
+                    'categoria': g.categoria.nombre if g.categoria else '',
+                    'importe': float(g.importe_mensual), 'paga': g.paga_id}
+                   for g in _gastos_con_cuenta(hogar, fondos)],
+    }
 
     anios = [anio - 1, anio, anio + 1]
 
@@ -154,6 +172,7 @@ def vista_distribucion(request):
 
     return render(request, 'finanzas/distribucion/vista.html', {
         'mapa': mapa_del_dinero(datos),
+        'gastos_a_elegir': gastos_a_elegir,
         'origenes': origenes,
         'hay_movimientos': bool(activos or movimientos_parados),
         'hogar': hogar,
@@ -487,6 +506,11 @@ def _llega_a(hogar, desde_id, hasta_id, sin_id=None):
     return False
 
 
+def _ids(request, campo):
+    return {int(x) for x in request.POST.get(campo, '').split(',') if x.isdecimal()}
+
+
+@transaction.atomic
 def _guardar_movimiento(request, hogar, fondo, ss=None):
     """Crea o cambia un movimiento entre cuentas con lo que trae el formulario."""
     nombre = request.POST.get('nombre', '').strip()
@@ -511,6 +535,26 @@ def _guardar_movimiento(request, hogar, fondo, ss=None):
     except (ArithmeticError, ValueError):
         messages.error(request, "Importe inválido.")
         return
+
+    # Los gastos elegidos uno a uno, o los que se quitan del bloque.
+    gastos = _gastos_con_cuenta(hogar, list(FondoFamiliar.objects.filter(hogar=hogar, activo=True)))
+    elegidos = menos = []
+    if modo == 'gastos':
+        ids = _ids(request, 'partida_ids')
+        elegidos = van = [g for g in gastos if g.id in ids]
+        if not van:
+            messages.error(request, "Marca al menos un gasto.")
+            return
+    elif bloque:
+        ids = _ids(request, 'menos_ids')
+        del_bloque = [g for g in gastos if g.tipo_bloque == bloque]
+        menos = [g for g in del_bloque if g.id in ids]
+        van = [g for g in del_bloque if g.id not in ids]
+        if menos and not van:
+            messages.error(request, "Has quitado todos los gastos del bloque: no quedaría nada que mandar.")
+            return
+    else:
+        van = []
 
     if destino and destino.id == fondo.id:
         messages.error(request, "La cuenta de destino tiene que ser otra.")
@@ -540,11 +584,24 @@ def _guardar_movimiento(request, hogar, fondo, ss=None):
     ss.calculo = calculo
     ss.porcentaje = porcentaje if calculo == 'porcentaje' else Decimal('0')
     ss.bloque = bloque
-    ss.importe_manual = importe if not (bloque or calculo) and importe > 0 else None
+    ss.importe_manual = importe if not (bloque or calculo or elegidos) and importe > 0 else None
     ss.fondo_destino = destino
     ss.solo_mes = int(solo_mes_raw) if solo_mes_raw.isdigit() and 1 <= int(solo_mes_raw) <= 12 else None
+    # Guarda antes la foto de los meses cerrados (signals.py), así que lo que
+    # viene detrás ya no los toca.
     ss.save()
-    messages.success(request, f"Movimiento «{nombre}» {'añadido' if nuevo else 'actualizado'}.")
+    if modo:
+        ss.partidas_vinculadas.set(elegidos)
+        ss.partidas_excluidas.set(menos)
+    # Mandar el dinero de un gasto que sigue pagando la cuenta de origen lo
+    # contaría dos veces: si se pide, pasa a pagarlo la de destino.
+    pasan = [g.id for g in van if g.paga_id == fondo.id] if destino and request.POST.get('que_los_pague') else []
+    if pasan:
+        _congelar_antes_de_cambiar(hogar)
+        PartidaGasto.objects.filter(id__in=pasan).update(fondo_asignado=destino)
+    messages.success(request, f"Movimiento «{nombre}» {'añadido' if nuevo else 'actualizado'}."
+                     + (f" {len(pasan)} gasto{'s' if len(pasan) != 1 else ''} "
+                        f"{'pasan' if len(pasan) != 1 else 'pasa'} a pagarse desde «{destino.nombre}»." if pasan else ''))
 
 
 @login_required

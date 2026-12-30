@@ -61,7 +61,7 @@ class DatosReparto:
         self.subsobres = list(
             SubsobreFondo.objects.filter(fondo__hogar=hogar, activo=True)
             .select_related('fondo', 'fondo_destino')
-            .prefetch_related('partidas_vinculadas')
+            .prefetch_related('partidas_vinculadas', 'partidas_excluidas__categoria')
         )
         # Los techos del presupuesto por bloque, UNA vez para todos los
         # subsobres: los que siguen a un bloque preguntan por aquí.
@@ -767,6 +767,9 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             'importe': importe,
             'bloque': ss.bloque,
             'bloque_display': ss.get_bloque_display() if ss.bloque else '',
+            'que_gastos': ss.que_gastos,
+            'gastos_ids': [p.id for p in ss.elegidas],
+            'menos_ids': [p.id for p in ss.excluidas],
             'calculo': ss.calculo,
             'porcentaje': ss.porcentaje,
             'fondo_destino': ss.fondo_destino,
@@ -1011,6 +1014,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             for p in puntuales
         ],
         'aporte_puntuales': aporte_puntuales,
+        'limites_bloque': limites_bloque,
         'puntuales_en_aporte': any(ss.bloque == 'anual' for ss in subsobres),
         'total_gastos_cubiertos': total_gastos_cubiertos,
 

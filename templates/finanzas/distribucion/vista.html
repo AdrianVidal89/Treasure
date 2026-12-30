@@ -71,6 +71,7 @@
      Todo lo que no se gasta es ahorro: el discrecional ya está en los gastos,
      así que lo que sobra no es «libre», es dinero que no se va a usar. -->
 <div id="reparto-vivo">
+{{ gastos_a_elegir|json_script:"gastos-datos" }}
 <section class="ahorro-hero{% if ah.en_numeros_rojos %} en-rojo{% endif %}" aria-label="Resumen del mes">
     <div class="ah-cabeza">
         <div class="ah-titular">
@@ -425,7 +426,8 @@
             <div class="regla-pill-nombre">{{ fa.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva en la misma cuenta{% endif %}</div>
             <div class="regla-pill-sub">
                 {% if ss.calculo %}<span class="cascada-auto">{% if ss.calculo == 'resto' %}todo lo que sobra{% elif ss.calculo == 'porcentaje' %}{{ ss.porcentaje|floatformat:"-2" }} % de lo que sobra{% else %}lo que necesita{% endif %}</span>
-                {% elif ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.bloque_display }}</span>
+                {% elif ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.que_gastos|default:ss.bloque_display }}</span>
+                {% elif ss.gastos_ids %}<span class="cascada-auto" title="Lo que suman esos gastos: se actualiza solo si cambian.">= {{ ss.que_gastos }}</span>
                 {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Edítalo si quieres que siga a un bloque.">fijo</span>{% endif %}
                 {{ ss.nombre }}{% if ss.solo_mes %} · solo {{ ss.solo_mes_display|lower }}{% endif %}</div>
         </div>
@@ -433,7 +435,7 @@
         {% if not solo_lectura %}<div class="regla-botones">
             <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
                 data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ fa.fondo.id|unlocalize }}" data-destino="{{ ss.fondo_destino.id|default:''|unlocalize }}"
-                data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
+                data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% elif ss.gastos_ids %}gastos{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}" data-gastos="{{ ss.gastos_ids|default:''|join:',' }}" data-menos="{{ ss.menos_ids|default:''|join:',' }}"
                 data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
             <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
         </div>{% endif %}
@@ -451,7 +453,7 @@
             <div class="regla-botones">
                 <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
                     data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ ss.fondo_id|unlocalize }}" data-destino="{{ ss.fondo_destino_id|default:''|unlocalize }}"
-                    data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
+                    data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% elif ss.gastos_ids %}gastos{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}" data-gastos="{{ ss.gastos_ids|default:''|join:',' }}" data-menos="{{ ss.menos_ids|default:''|join:',' }}"
                     data-importe="{{ ss.importe_manual|default:0|unlocalize }}" data-porcentaje="{{ ss.porcentaje|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
                 <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
             </div>
@@ -554,7 +556,7 @@
         <form method="post" id="form-dinero" data-en-vivo action="">
             {% csrf_token %}
             <input type="hidden" name="color" id="dn-color" value="#2f6fe0">
-            <input type="hidden" name="usuario_id"><input type="hidden" name="tipo_regla"><input type="hidden" name="importe_fijo"><input type="hidden" name="fondo_destino_id"><input type="hidden" name="fondo_origen_id">
+            <input type="hidden" name="usuario_id"><input type="hidden" name="tipo_regla"><input type="hidden" name="importe_fijo"><input type="hidden" name="fondo_destino_id"><input type="hidden" name="fondo_origen_id"><input type="hidden" name="partida_ids"><input type="hidden" name="menos_ids">
             <div class="fg">
                 <label for="dn-origen">Sale de</label>
                 <select id="dn-origen" required>
@@ -571,10 +573,12 @@
                     <option value="resto">Todo lo que sobre</option>
                     <option value="porcentaje">Un porcentaje de lo que sobre</option>
                     <option value="fijo">Un importe fijo</option>
-                    <option value="bloque">Lo que suma un bloque del presupuesto</option>
+                    <option value="gastos">Unos gastos concretos</option>
+                    <option value="bloque">Un bloque de gastos, entero o menos alguno</option>
                 </select>
                 <p class="fg-nota" data-modo="resto porcentaje">«Lo que sobre» es lo que queda después de pagar los gastos.</p>
                 <p class="fg-nota" data-modo="cubrir" data-origen="c">Lo justo para sus gastos y lo que tenga que mandar ella. Se actualiza solo.</p>
+                <p class="fg-nota dn-nada" id="dn-nada" hidden><span id="dn-nada-texto"></span> <button type="button" class="mueve-link" id="dn-elegir">Elegir qué gastos paga</button></p>
                 <p class="fg-nota" data-modo="cubrir" data-origen="t">Cada uno pone una parte según lo que gana. Se actualiza solo.</p>
                 <p class="fg-nota" data-modo="cubrir" data-origen="p">Solo su parte, según lo que gana. Para que pongáis los dos, elige «Entre todos».</p>
             </div>
@@ -583,6 +587,13 @@
                 <label for="dn-bloque">Bloque</label>
                 <select name="bloque" id="dn-bloque">{% for valor, etiqueta in bloques_gasto %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}</select>
             </div>
+            <details class="fg" data-modo="bloque" id="dn-menos"><summary>Quitar gastos concretos</summary><div id="dn-lista-menos"></div></details>
+            <div class="fg" data-modo="gastos" id="dn-lista-gastos" role="group" aria-label="Gastos"></div>
+            <div class="dn-pagan" id="dn-pagan" hidden>
+                <label><input type="checkbox" name="que_los_pague" value="1" id="dn-paga-destino"><span id="dn-pagan-texto"></span></label>
+                <p class="fg-nota" id="dn-doble">Si no, ese dinero contaría dos veces: al mandarlo y al pagar el gasto.</p>
+            </div>
+            <p class="dn-total" data-modo="bloque gastos" aria-live="polite">Se mandan <strong id="dn-total"></strong> al mes</p>
             <div class="fg" data-modo="fijo"><label for="dn-importe">Importe (€ al mes)</label><input type="number" name="importe_manual" id="dn-importe" step="0.01" min="0" inputmode="decimal"></div>
             <details class="fg" id="dn-mas"><summary>Más opciones</summary>
                 <label for="dn-nombre">Nombre</label><input type="text" name="nombre" id="dn-nombre" maxlength="100" placeholder="Opcional">
@@ -741,8 +752,26 @@ summary.calculo-head, summary.ah-destinos-titulo { cursor:pointer; }
 #aviso-vivo.mal { background:var(--danger-strong); color:#fff; }
 #dn-mas summary { cursor:pointer; font-size:0.82rem; color:var(--primary-color); padding:4px 0 8px; }
 #dn-mas input { margin-bottom:12px; }
+#dn-menos > summary { cursor:pointer; font-size:0.82rem; color:var(--primary-color); padding:4px 0 8px; }
+.dn-grupo { border-bottom:1px solid var(--border); }
+.dn-grupo > summary { cursor:pointer; display:flex; justify-content:space-between; gap:12px; padding:10px 0; font-size:0.86rem; font-weight:600; }
+.dn-grupo > summary::before { content:'›'; color:var(--muted); font-weight:400; }
+.dn-grupo[open] > summary::before { transform:rotate(90deg); }
+.dn-grupo > summary > span:first-child { flex:1; }
+.dn-cuantos { color:var(--muted); font-size:0.78rem; font-weight:400; font-variant-numeric:tabular-nums; }
+.dn-todos, .dn-nada .mueve-link { background:none; border:0; padding:4px 0; font:inherit; font-size:0.78rem; color:var(--primary-color); cursor:pointer; }
+.modal-box .dn-gasto { display:flex; align-items:center; gap:10px; margin:0; padding:7px 0; font-size:0.84rem; color:var(--text-color); cursor:pointer; }
+.dn-gasto input, .dn-pagan input { width:18px; height:18px; flex-shrink:0; margin:0; accent-color:var(--primary-color); }
+.dn-gasto > span:nth-of-type(1) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.dn-gasto small { display:block; color:var(--muted); font-size:0.72rem; }
+.dn-pagan { margin-bottom:14px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:10px; }
+.modal-box .dn-pagan label { display:flex; gap:10px; margin:0; color:var(--text-color); font-size:0.82rem; line-height:1.45; cursor:pointer; }
+.dn-total { margin:0 0 14px; font-size:0.86rem; color:var(--muted); }
+.dn-total strong { color:var(--text-color); font-variant-numeric:tabular-nums; }
 @media (max-width:700px) {
     .modal-box select, .modal-box input[type="text"], .modal-box input[type="number"] { font-size:16px; }
+    .modal-box .dn-gasto, .dn-grupo > summary, .dn-todos, .modal-box .dn-pagan label { min-height:44px; }
+    .dn-grupo > summary { align-items:center; }
     .r-btn, .aviso-fila .btn, .paso-head .btn, .modal-actions .btn { min-height:44px; min-width:44px; }
 }
 @media (prefers-reduced-motion:reduce) { #aviso-vivo { transform:translate(-50%, 0); transition:opacity 180ms; } }
@@ -1075,14 +1104,110 @@ var $d = function(id){ return document.getElementById('dn-' + id); };
 function clase(){ return ($d('origen').value || 'c').charAt(0); }   // c cuenta · p persona · t todos
 function ajustarDinero(){
     var c = clase(), modo = $d('modo');
-    modo.querySelector('[value=bloque]').hidden = c !== 'c';
-    if(c !== 'c' && modo.value === 'bloque') modo.value = 'fijo';
-    $d('destino').options[0].hidden = c !== 'c' || modo.value !== 'fijo' && modo.value !== 'bloque';
+    ['bloque', 'gastos'].forEach(function(v){
+        modo.querySelector('[value=' + v + ']').hidden = c !== 'c';
+        if(c !== 'c' && modo.value === v) modo.value = 'fijo';
+    });
+    $d('destino').options[0].hidden = c !== 'c' || ['fijo', 'bloque', 'gastos'].indexOf(modo.value) === -1;
     document.querySelectorAll('#form-dinero [data-modo]').forEach(function(el){
         el.hidden = el.dataset.modo.split(' ').indexOf(modo.value) === -1
             || !!el.dataset.origen && el.dataset.origen !== c;
     });
+    contarGastos();
 }
+
+/* ── Elegir gastos uno a uno: «estos» o «todo el bloque menos estos» ── */
+var euros2 = new Intl.NumberFormat('es-ES', {style:'currency', currency:'EUR', useGrouping:'always'});
+var elegir = {gastos:[], bloques:[]}, van = new Set(), fuera = new Set();
+function datosGastos(){
+    var j = document.getElementById('gastos-datos');
+    elegir = j ? JSON.parse(j.textContent) : {gastos:[], bloques:[]};
+    if(!elegir.gastos) elegir = {gastos:[], bloques:[]};
+}
+function nombreCuenta(id){
+    var o = Array.prototype.find.call($d('destino').options, function(x){ return x.value === String(id); });
+    return o ? o.text : '';
+}
+function filaGasto(g, marcado, alCambiar){
+    var l = document.createElement('label'), i = document.createElement('input');
+    var t = document.createElement('span'), n = document.createElement('small'), e = document.createElement('span');
+    l.className = 'dn-gasto'; i.type = 'checkbox'; i.checked = marcado;
+    t.textContent = g.nombre;
+    n.textContent = g.paga ? 'Lo paga ' + nombreCuenta(g.paga) : 'Sin cuenta';
+    e.className = 'numero'; e.textContent = euros2.format(g.importe);
+    t.appendChild(n); l.append(i, t, e);
+    i.addEventListener('change', function(){ alCambiar(i.checked); contarGastos(); });
+    return l;
+}
+function pintarGastos(){
+    var caja = $d('lista-gastos'); caja.textContent = '';
+    elegir.bloques.forEach(function(b){
+        var suyos = elegir.gastos.filter(function(g){ return g.bloque === b.id; });
+        if(!suyos.length) return;
+        var d = document.createElement('details'), s = document.createElement('summary');
+        var n = document.createElement('span'), c = document.createElement('span'), todos = document.createElement('button');
+        d.className = 'dn-grupo'; d.dataset.bloque = b.id;
+        d.open = suyos.some(function(g){ return van.has(g.id); });
+        n.textContent = b.nombre; c.className = 'dn-cuantos'; s.append(n, c);
+        todos.type = 'button'; todos.className = 'mueve-link dn-todos';
+        todos.addEventListener('click', function(){
+            var quitar = suyos.every(function(g){ return van.has(g.id); });
+            suyos.forEach(function(g){ if(quitar) van.delete(g.id); else van.add(g.id); });
+            d.querySelectorAll('input').forEach(function(i){ i.checked = !quitar; });
+            contarGastos();
+        });
+        d.append(s, todos);
+        suyos.forEach(function(g){
+            d.appendChild(filaGasto(g, van.has(g.id), function(si){ if(si) van.add(g.id); else van.delete(g.id); }));
+        });
+        caja.appendChild(d);
+    });
+}
+function pintarMenos(){
+    var caja = $d('lista-menos'); caja.textContent = '';
+    elegir.gastos.forEach(function(g){
+        if(g.bloque === $d('bloque').value) caja.appendChild(filaGasto(g, !fuera.has(g.id), function(si){ if(si) fuera.delete(g.id); else fuera.add(g.id); }));
+    });
+}
+function gastosQueVan(){
+    var modo = $d('modo').value, bloque = $d('bloque').value;
+    return elegir.gastos.filter(function(g){
+        return modo === 'gastos' ? van.has(g.id) : modo === 'bloque' && g.bloque === bloque && !fuera.has(g.id);
+    });
+}
+function contarGastos(){
+    var modo = $d('modo').value, origen = $d('origen').value, destino = $d('destino').value;
+    var lista = gastosQueVan(), total = 0;
+    var suma = function(l){ return l.reduce(function(s, g){ return s + g.importe; }, 0); };
+    if(modo === 'gastos') total = suma(lista);
+    if(modo === 'bloque'){
+        var b = elegir.bloques.find(function(x){ return x.id === $d('bloque').value; });
+        var sin = elegir.gastos.filter(function(g){ return g.bloque === $d('bloque').value && fuera.has(g.id); });
+        total = Math.max((b ? b.total : 0) - suma(sin), 0);
+        $d('menos').querySelector('summary').textContent = sin.length ? 'Sin ' + sin.length + (sin.length === 1 ? ' gasto' : ' gastos') : 'Quitar gastos concretos';
+    }
+    $d('total').textContent = euros2.format(total);
+    $d('lista-gastos').querySelectorAll('.dn-grupo').forEach(function(d){
+        var suyos = elegir.gastos.filter(function(g){ return g.bloque === d.dataset.bloque; });
+        var si = suyos.filter(function(g){ return van.has(g.id); });
+        d.querySelector('.dn-cuantos').textContent = si.length ? si.length + ' de ' + suyos.length + ' · ' + euros2.format(suma(si)) : suyos.length + (suyos.length === 1 ? ' gasto' : ' gastos');
+        d.querySelector('.dn-todos').textContent = si.length === suyos.length ? 'Quitar todos' : 'Marcar todos';
+    });
+    // Los que paga la cuenta de la que sale el dinero contarían dos veces.
+    var dobles = origen.charAt(0) === 'c' && destino && destino !== origen.slice(1)
+        ? lista.filter(function(g){ return String(g.paga) === origen.slice(1); }) : [];
+    $d('pagan').hidden = !dobles.length;
+    if(dobles.length) $d('pagan-texto').textContent = (dobles.length === 1 ? '«' + dobles[0].nombre + '» lo' : dobles.length + ' de estos gastos los')
+        + ' paga ahora ' + nombreCuenta(origen.slice(1)) + '. Que ' + (dobles.length === 1 ? 'lo' : 'los') + ' pague ' + nombreCuenta(destino) + '.';
+    $d('doble').hidden = $d('paga-destino').checked;
+    // «Lo que necesita» una cuenta que no paga nada es cero: decirlo antes.
+    var nada = modo === 'cubrir' && origen.charAt(0) === 'c' && destino && !elegir.gastos.some(function(g){ return String(g.paga) === destino; });
+    $d('nada').hidden = !nada;
+    if(nada) $d('nada-texto').textContent = nombreCuenta(destino) + ' no tiene ningún gasto asociado.';
+}
+['origen', 'destino', 'modo', 'bloque', 'paga-destino'].forEach(function(c){ $d(c).addEventListener('change', contarGastos); });
+$d('bloque').addEventListener('change', function(){ pintarMenos(); });
+$d('elegir').addEventListener('click', function(){ $d('modo').value = 'gastos'; ajustarDinero(); $d('modo').focus(); });
 function mandarDinero(d){
     dinero = d;
     $d('titulo').textContent = d.id ? 'Cambiar este envío' : 'Mandar dinero';
@@ -1105,6 +1230,11 @@ function mandarDinero(d){
     $d('mes').value = d.mes || '';
     $d('color').value = d.color || '#2f6fe0';
     $d('mas').open = !!d.mes;
+    var ids = function(t){ return new Set((t || '').split(',').filter(Boolean).map(Number)); };
+    van = ids(d.gastos); fuera = ids(d.menos);
+    $d('menos').open = fuera.size > 0;
+    $d('paga-destino').checked = true;
+    datosGastos(); pintarGastos(); pintarMenos();
     ajustarDinero();
     abrir('modal-dinero');
     (d.origen ? $d('modo') : origen).focus();
@@ -1118,10 +1248,14 @@ $d('modo').addEventListener('change', ajustarDinero);
 function prepararDinero(){
     var f = document.getElementById('form-dinero'), c = clase(), valor = $d('origen').value;
     var destino = $d('destino'), modo = $d('modo').value;
-    destino.setCustomValidity(!destino.value && (c !== 'c' || (modo !== 'fijo' && modo !== 'bloque')) && !(dinero.id && c !== 'c' && modo !== 'cubrir')
+    destino.setCustomValidity(!destino.value && (c !== 'c' || ['fijo', 'bloque', 'gastos'].indexOf(modo) === -1) && !(dinero.id && c !== 'c' && modo !== 'cubrir')
         ? 'Elige a qué cuenta va el dinero' : '');
     $d('importe').setCustomValidity(modo === 'fijo' && !(Number($d('importe').value) > 0) ? 'Escribe el importe' : '');
+    $d('modo').setCustomValidity((modo === 'gastos' || modo === 'bloque' && fuera.size) && !gastosQueVan().length ? 'Marca al menos un gasto' : '');
     if(!f.reportValidity()) return false;
+    f.elements.partida_ids.value = modo === 'gastos' ? Array.from(van).join(',') : '';
+    f.elements.menos_ids.value = modo === 'bloque' ? Array.from(fuera).join(',') : '';
+    if($d('pagan').hidden) $d('paga-destino').checked = false;
     var id = valor.slice(1), ruta = '/finanzas/distribucion/';
     f.elements.fondo_destino_id.value = destino.value;
     f.elements.fondo_origen_id.value = c === 'c' ? id : '';
