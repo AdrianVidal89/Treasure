@@ -8,6 +8,7 @@ from .models import (
     ValorActualInversion, HistorialValorInversion, MovimientoInversion,
     FuenteIngreso, PartidaGasto, ReglaReparto, AjusteIngresoMensual,
     TablaIRPF, CotizacionSS, FondoFamiliar, SubsobreFondo,
+    SituacionEspecial, LineaSituacion,
 )
 
 
@@ -58,8 +59,16 @@ def _congelar_antes_de_cambiar(hogar):
 @receiver(pre_delete, sender=PartidaGasto)
 @receiver(pre_save, sender=ReglaReparto)
 @receiver(pre_delete, sender=ReglaReparto)
+@receiver(pre_save, sender=SituacionEspecial)
+@receiver(pre_delete, sender=SituacionEspecial)
 def congelar_meses_cerrados_antes_del_cambio(sender, instance, **kwargs):
     _congelar_antes_de_cambiar(getattr(instance, 'hogar', None))
+
+
+@receiver(pre_save, sender=LineaSituacion)
+@receiver(pre_delete, sender=LineaSituacion)
+def congelar_antes_de_cambiar_una_linea(sender, instance, **kwargs):
+    _congelar_antes_de_cambiar(instance.situacion.hogar)
 
 
 @receiver(pre_save, sender=FondoFamiliar)

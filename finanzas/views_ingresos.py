@@ -3,10 +3,16 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.http import JsonResponse
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+import datetime
+
+from django.db import transaction
+from django.urls import reverse
 
 from . import costes_activo
-from .models import FuenteIngreso, DestinoIngreso
+from .models import FuenteIngreso, DestinoIngreso, LineaSituacion, SituacionEspecial
+from .distribucion import MESES
+from .peticion import ANIO_MAX, ANIO_MIN
 from .fiscal import calcular_neto_anual
 
 
@@ -23,6 +29,107 @@ def _num_pagas_de(request):
         return max(1, int(valor))
     except (TypeError, ValueError):
         return 12
+
+
+# ── Situaciones especiales: una baja, una reducción de jornada… ──────────────
+
+def _periodo(s):
+    fin = f'{MESES[s.hasta.month]} de {s.hasta.year}'
+    if s.desde == s.hasta:
+        return f'solo {fin}'
+    año = '' if s.desde.year == s.hasta.year else f' de {s.desde.year}'
+    return f'de {MESES[s.desde.month]}{año} a {fin}'
+
+
+def _datos_situaciones(grupos):
+    """Lo que necesita la ventana de alta: los ingresos de cada persona y lo
+    que ya hay puesto en cada situación."""
+    return {
+        'personas': {g['miembro'].user_id: [{
+            'id': i['fuente'].id, 'nombre': i['fuente'].nombre,
+            'mensual': i['fuente'].es_mensual_recurrente,
+            'normal': float(i['neto_mensual_base'] if i['fuente'].es_mensual_recurrente else i['neto_por_cobro']),
+        } for i in g['fuentes']] for g in grupos},
+        'situaciones': {x['s'].id: {
+            'persona': x['s'].usuario_id, 'nombre': x['s'].nombre, 'mes': x['s'].desde.month,
+            'anio': x['s'].desde.year, 'meses': x['s'].meses,
+            'lineas': {li.fuente_id: float(li.importe) for li in x['lineas']},
+        } for g in grupos for x in g['situaciones']},
+    }
+
+
+def _hogar_de(request):
+    profile = getattr(request.user, 'userprofile', None)
+    return profile.hogar if profile else None
+
+
+def _a_persona(usuario_id):
+    return redirect(f"{reverse('finanzas:listar_ingresos')}#persona-{usuario_id}")
+
+
+@login_required
+@require_POST
+def guardar_situacion(request):
+    """Alta o cambio de una situación especial, con lo que se cobra de cada
+    ingreso mientras dura."""
+    hogar = _hogar_de(request)
+    if not hogar:
+        return redirect('dashboard')
+    p = request.POST
+    situacion = None
+    if p.get('situacion_id'):
+        situacion = get_object_or_404(SituacionEspecial, id=p['situacion_id'], hogar=hogar)
+        usuario_id = situacion.usuario_id
+    else:
+        usuario_id = get_object_or_404(hogar.miembros, user_id=p.get('usuario_id') or 0).user_id
+
+    try:
+        desde = datetime.date(int(p.get('anio', '')), int(p.get('mes', '')), 1)
+        meses = int(p.get('meses', ''))
+        if not (1 <= meses <= 120 and ANIO_MIN <= desde.year <= ANIO_MAX):
+            raise ValueError
+        fin = desde.year * 12 + desde.month - 1 + meses - 1
+        hasta = datetime.date(fin // 12, fin % 12 + 1, 1)
+        lineas = {}
+        for f in FuenteIngreso.objects.filter(hogar=hogar, usuario_id=usuario_id, activo=True):
+            modo = p.get(f'modo_{f.id}')
+            if modo == 'nada':
+                lineas[f.id] = Decimal('0')
+            elif modo == 'otro':
+                importe = Decimal((p.get(f'importe_{f.id}') or '').replace(',', '.'))
+                if not importe.is_finite() or not 0 <= importe < 10 ** 8:
+                    raise ValueError
+                lineas[f.id] = importe
+    except (ValueError, InvalidOperation):
+        messages.error(request, "Revisa las fechas y los importes: falta alguno o no es válido.")
+        return _a_persona(usuario_id)
+    if not lineas:
+        messages.error(request, "Di qué ingreso cambia: si todos siguen igual, no hay nada que guardar.")
+        return _a_persona(usuario_id)
+
+    with transaction.atomic():
+        situacion = situacion or SituacionEspecial(hogar=hogar, usuario_id=usuario_id)
+        situacion.nombre = (p.get('nombre') or '').strip()[:100] or 'Situación especial'
+        situacion.desde, situacion.hasta = desde, hasta
+        situacion.save()
+        situacion.lineas.all().delete()
+        for fuente_id, importe in lineas.items():
+            LineaSituacion.objects.create(situacion=situacion, fuente_id=fuente_id, importe=importe)
+    messages.success(request, f"«{situacion.nombre}» guardada, {_periodo(situacion)}.")
+    return _a_persona(usuario_id)
+
+
+@login_required
+@require_POST
+def eliminar_situacion(request, situacion_id):
+    hogar = _hogar_de(request)
+    if not hogar:
+        return redirect('dashboard')
+    situacion = get_object_or_404(SituacionEspecial, id=situacion_id, hogar=hogar)
+    situacion.delete()
+    messages.success(request, f"«{situacion.nombre}» quitada: vuelve lo de siempre.")
+    return _a_persona(situacion.usuario_id)
+
 
 @login_required
 def listar_ingresos(request):
@@ -42,6 +149,11 @@ def listar_ingresos(request):
 
     miembros = hogar.miembros.select_related('user').all()
     ingresos_por_miembro = []
+    situaciones = {}
+    for s in SituacionEspecial.objects.filter(hogar=hogar).prefetch_related('lineas__fuente'):
+        situaciones.setdefault(s.usuario_id, []).append(s)
+    hoy = datetime.date.today()
+    este_mes = hoy.replace(day=1)
 
     total_mensual_hogar = Decimal('0')
     total_ponderado_hogar = Decimal('0')
@@ -117,6 +229,11 @@ def listar_ingresos(request):
         ingresos_por_miembro.append({
             'miembro': miembro,
             'fuentes': fuentes_detalle,
+            'situaciones': [{
+                's': s, 'cuando': _periodo(s), 'pasada': s.hasta < este_mes,
+                'ahora': s.cubre(hoy.year, hoy.month),
+                'lineas': [li for li in s.lineas.all() if li.fuente.activo],
+            } for s in situaciones.get(miembro.user_id, [])],
             'total_mensual': total_mensual,
             'total_ponderado': total_ponderado,
             'total_anual': total_anual,
@@ -134,6 +251,9 @@ def listar_ingresos(request):
         'total_fuera_reparto_hogar': total_fuera_reparto_hogar,
         'total_reparto_hogar': total_mensual_hogar - total_fuera_reparto_hogar,
         'destinos': destinos,
+        'situaciones_datos': _datos_situaciones(ingresos_por_miembro),
+        'meses': list(enumerate(MESES))[1:],
+        'hoy': hoy,
         'hogar': hogar,
     })
 

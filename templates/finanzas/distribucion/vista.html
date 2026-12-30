@@ -206,6 +206,7 @@
             {% if dm.origen_ingreso == 'declarado' %}<span class="chip chip-ok" title="Usa lo que declaraste para este mes">declarado</span>
             {% elif dm.origen_ingreso == 'mixto' %}<span class="chip chip-ajuste" title="Unas fuentes declaradas este mes y otras previstas">en parte declarado</span>
             {% else %}<span class="chip chip-previsto" title="No has declarado el ingreso de este mes: se usa lo previsto">previsto</span>{% endif %}
+            {% for s in dm.situaciones %}<a class="chip chip-extra" href="{% url 'finanzas:listar_ingresos' %}#persona-{{ dm.miembro.user.id|unlocalize }}" title="Lo previsto sale de esta situación especial">{{ s.nombre }} · hasta {{ s.hasta }}</a>{% endfor %}
         </div>
         <div class="entra-cifras">
             <span class="entra-importe">{{ dm.ingreso_total|default:dm.ingreso_base|euro:2 }}</span>
