@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.models import Hogar
 from finanzas import evolucion
 from finanzas.models import (
-    FondoFamiliar, FuenteIngreso, Hipoteca, HistorialPropiedad, Propiedad, SaldoRealFondo,
+    FondoFamiliar, FuenteIngreso, Hipoteca, HistorialPropiedad, PartidaGasto, Propiedad, SaldoRealFondo,
 )
 
 D = Decimal
@@ -74,7 +74,7 @@ class CambioDeAñoTests(BaseEvolucion):
             self.assertEqual(enero['metricas'][m]['cambio'], D('11000'))
         # De enero de 2026 a enero de 2027, con el año entero dibujado.
         self.assertEqual(enero['grafico']['meses'][0]['largo'], 'enero 2026')
-        self.assertEqual(enero['grafico']['meses'][-1]['largo'], 'enero 2027')
+        self.assertEqual(enero['grafico']['meses'][12]['largo'], 'enero 2027')
         self.assertEqual(enero['grafico']['liquidez']['real'][:12], [1000.0 * m for m in range(1, 13)])
         self.assertIsNone(enero['grafico']['liquidez']['real'][12])
 
@@ -219,3 +219,71 @@ class PatrimonioTotalTests(BaseEvolucion):
                          '/finanzas/evolucion/?a%C3%B1o=2026')
         self.assertEqual(self.client.post(url, {**datos, 'destino': 'https://malo.example/'}).url,
                          reverse('finanzas:vista_evolucion'))
+
+
+class PrevisionTests(BaseEvolucion):
+    """Los doce meses que vienen: el último saldo y lo que dice Distribución."""
+
+    def setUp(self):
+        super().setUp()
+        self.saldo(2026, 11, 9000)
+        self.saldo(2026, 12, 10000)
+        # 3.000 € al mes de nómina, 1.000 € de gastos.
+        PartidaGasto.objects.create(
+            hogar=self.hogar, nombre='Casa', importe=D('1000'), periodicidad='mensual')
+
+    def test_doce_meses_desde_el_ultimo_saldo(self):
+        r = self.ver((2026, 12, 30)).context
+        filas, g = r['prevision'], r['grafico']
+        self.assertEqual([f['nombre'] for f in filas][::11], ['ene 2027', 'dic 2027'])
+        self.assertEqual(filas[0]['liquidez'], D('12000'))
+        self.assertEqual(filas[-1]['total'], D('34000'))
+        self.assertEqual(len(g['meses']), 25)
+        # La línea sale del último punto real y no pisa lo ya vivido.
+        self.assertEqual(g['liquidez']['previsto'][11:14], [None, 10000.0, 12000.0])
+        self.assertEqual(g['liquidez']['real'][12:14], [10000.0, None])
+        self.assertIn('diciembre de 2027', g['liquidez']['frase_prevista'])
+
+    def test_con_el_mes_sin_apuntar_ese_mes_tambien_se_espera(self):
+        r = self.ver((2027, 1, 1)).context
+        self.assertEqual([f['nombre'] for f in r['prevision']][::12], ['ene 2027', 'ene 2028'])
+        self.assertEqual(r['grafico']['liquidez']['previsto'][11:13], [10000.0, 12000.0])
+
+    def test_un_ingreso_de_un_mes_suelto_solo_sube_ese_mes(self):
+        FuenteIngreso.objects.create(
+            hogar=self.hogar, usuario=self.ana, nombre='Bonus', tipo='variable', modo_entrada='periodo',
+            importe_declarado=D('5000'), es_bruto=False, num_pagas=1, periodicidad='anual', meses_cobro='3')
+        filas = self.ver((2026, 12, 30)).context['prevision']
+        self.assertEqual([f['queda'] for f in filas][:4], [D('2000'), D('2000'), D('7000'), D('2000')])
+
+    def test_lo_que_se_invierte_no_es_liquidez(self):
+        flujo = {'ingreso_base_hogar': D('3000'), 'total_gastos_all': D('1000'), 'total_inversion': D('500')}
+        with en_fecha(2026, 12, 30):
+            lectura = evolucion.leer(self.hogar, evolucion.Ventana())
+            with mock.patch.object(evolucion, 'flujos_de', lambda h, ts: dict.fromkeys(ts, flujo)):
+                fila = evolucion.prever(self.hogar, lectura)[-1]
+        self.assertEqual((fila['liquidez'], fila['patrimonio']), (D('28000'), D('34000')))
+
+    def test_en_el_total_la_hipoteca_baja_y_la_casa_vale_lo_de_hoy(self):
+        piso = self.piso(_date(2020, 1, 1))
+        Hipoteca.objects.create(
+            propiedad=piso, capital_inicial=D('100000'), fecha_firma=_date(2020, 1, 1),
+            plazo_meses=240, tipo_inicial_pct=D('2'))
+        filas = self.ver((2026, 12, 30)).context['prevision']
+        netos = [f['total'] - f['patrimonio'] for f in filas]
+        self.assertEqual(netos, sorted(netos))
+        self.assertGreater(netos[-1], netos[0])
+        self.assertLess(netos[-1], D('150000'))
+
+    def test_una_casa_comprada_despues_de_los_saldos_no_se_cuenta_dos_veces(self):
+        self.piso(_date(2027, 1, 1))
+        filas = self.ver((2027, 1, 2)).context['prevision']
+        self.assertEqual(filas[-1]['total'], filas[-1]['patrimonio'])
+
+    def test_un_año_natural_o_sin_saldos_no_llevan_prevision(self):
+        r = self.ver((2026, 12, 30), año='2026').context
+        self.assertEqual((r['prevision'], len(r['grafico']['meses'])), ([], 13))
+        SaldoRealFondo.objects.all().delete()
+        r = self.ver((2026, 12, 30))
+        self.assertEqual(r.context['prevision'], [])
+        self.assertNotContains(r, 'id="mas-previsto"')

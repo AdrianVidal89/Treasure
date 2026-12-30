@@ -120,6 +120,14 @@ class Casas:
             # Hoy, lo mismo que dicen Propiedades y el inicio.
             return {'propiedad': p, 'valor': p.valor_actual, 'deuda': p.deuda_actual,
                     'neto': p.patrimonio_neto, 'apuntado': h is not None, 'valor_de': ''}
+        if t > t_de(self.hoy.year, self.hoy.month):
+            # Lo que viene: al valor de hoy (nadie sabe lo que subirá) y con
+            # la hipoteca bajando según su cuadro.
+            deuda = hipoteca_propiedad.deuda_fin_de_mes(p, *de_t(t))
+            if deuda is None:
+                deuda = p.deuda_actual
+            return {'propiedad': p, 'valor': p.valor_actual, 'deuda': deuda,
+                    'neto': p.valor_actual - deuda, 'apuntado': False, 'valor_de': ''}
         de = t
         if h is None:
             if not apuntes:
@@ -200,6 +208,62 @@ def _plan(ts, valores, flujos, metrica):
     return plan
 
 
+MESES_PREVISTOS = 12
+
+
+def prever(hogar, lectura):
+    """Lo que se espera tener cada mes, hasta dentro de un año.
+
+    Parte del último mes con saldos y suma, mes a mes, lo que Distribución
+    dice que quedará: con sus pagas extra, sus gastos de una vez al año y los
+    ingresos que cambian. En el total, además, lo que baja la hipoteca; las
+    casas siguen valiendo lo de hoy. Solo mirando los últimos 12 meses: un año
+    natural se lee tal como fue. Devuelve [] si no hay de dónde partir."""
+    from .views_evolucion import _delta_esperado_mes
+
+    v, base_t = lectura['ventana'], lectura['saldos_de']
+    if v.año or base_t is None:
+        return []
+    base = lectura['metricas']
+    ts = list(range(base_t + 1, v.hoy_t + MESES_PREVISTOS + 1))
+    flujos = flujos_de(hogar, ts)
+    casas = lectura['casas']
+    # Una casa comprada después de esos saldos aún no se ha descontado de las
+    # cuentas: contarla sería tener la casa y también el dinero.
+    ids = {c['propiedad'].id for c in casas.del_mes(base_t)}
+
+    def neto(t):
+        return sum((c['neto'] for c in casas.del_mes(t) if c['propiedad'].id in ids), CERO)
+
+    liquidez, patrimonio = base['liquidez']['valor'], base['patrimonio']['valor']
+    filas = []
+    for t in ts:
+        mas_liquidez, mas_patrimonio = _delta_esperado_mes(flujos[t])
+        liquidez += mas_liquidez
+        patrimonio += mas_patrimonio
+        filas.append({
+            't': t, 'año': t // 12, 'mes': t % 12 + 1, 'nombre': corto(t),
+            'queda': mas_patrimonio, 'liquidez': liquidez,
+            'patrimonio': patrimonio, 'total': patrimonio + neto(t),
+        })
+    return filas
+
+
+def _frase_prevision(metrica, lectura, prevision):
+    if not prevision:
+        return ''
+    fin, hoy = prevision[-1], lectura['metricas'][metrica]['valor']
+    cambio = fin[metrica] - hoy
+    detalle = {
+        'liquidez': '',
+        'patrimonio': ' Las inversiones, sin contar lo que suban o bajen.',
+        'total': ' Las casas, a su valor de hoy y con la hipoteca bajando.',
+    }[metrica]
+    año, mes = de_t(fin['t'])
+    return (f'Si se cumple Distribución, en {MESES[mes]} de {año} habrá {_euros(fin[metrica])}, '
+            f'{_euros(abs(cambio))} {"más" if cambio >= 0 else "menos"} que ahora.{detalle}')
+
+
 def _euros(v):
     from .templatetags.custom_filters import euro
     return euro(v, 0)
@@ -278,21 +342,33 @@ def leer(hogar, ventana, datos=None, flujos=None):
     }
 
 
-def grafico(lectura):
-    """Las series, listas para el navegador."""
+def grafico(lectura, prevision=()):
+    """Las series, listas para el navegador. Con previsión, el eje sigue más
+    allá de hoy y su línea sale del último saldo que se conoce."""
     v = lectura['ventana']
+    ts = v.ts + [p['t'] for p in prevision if p['t'] > v.ts[-1]]
+    previsto = {p['t']: p for p in prevision}
 
     def f(x):
         return float(x) if x is not None else None
 
+    def serie(m, r):
+        esperado = {t: p[m] for t, p in previsto.items()}
+        if previsto:
+            esperado[lectura['saldos_de']] = r['valor']
+        cola = [None] * (len(ts) - len(v.ts))
+        return {'real': [f(x) for x in r['serie']] + cola, 'plan': [f(x) for x in r['plan']] + cola,
+                'previsto': [f(esperado.get(t)) for t in ts],
+                'frase': r['frase'], 'frase_prevista': _frase_prevision(m, lectura, prevision)}
+
     return {
-        'meses': [{'corto': MESES[de_t(t)[1]][:3], 'largo': f'{MESES[de_t(t)[1]]} {de_t(t)[0]}'} for t in v.ts],
-        'compras': [' y '.join(lectura['compras'].get(t, [])) for t in v.ts],
+        'meses': [{'corto': MESES[de_t(t)[1]][:3], 'largo': f'{MESES[de_t(t)[1]]} {de_t(t)[0]}',
+                   'año': de_t(t)[0]} for t in ts],
+        'compras': [' y '.join(lectura['compras'].get(t, [])) for t in ts],
         # Meses en los que alguna casa va con el valor de otro mes.
         'estimado': [
-            t <= v.hoy_t and any(c['valor_de'] for c in lectura['casas'].del_mes(t)) for t in v.ts],
-        **{m: {'real': [f(x) for x in r['serie']], 'plan': [f(x) for x in r['plan']], 'frase': r['frase']}
-           for m, r in lectura['metricas'].items()},
+            t <= v.hoy_t and any(c['valor_de'] for c in lectura['casas'].del_mes(t)) for t in ts],
+        **{m: serie(m, r) for m, r in lectura['metricas'].items()},
     }
 
 

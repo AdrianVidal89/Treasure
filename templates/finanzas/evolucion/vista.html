@@ -34,6 +34,7 @@
 .evo-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
 .evo-leyenda i { width: 16px; height: 3px; border-radius: 2px; background: var(--primary-color); }
 .evo-leyenda .plan i { background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px); }
+.evo-leyenda .previsto i { height: 4px; background: radial-gradient(circle, var(--primary-color) 0 2px, transparent 2.3px) 0 0 / 6px 4px; }
 .evo-leyenda .hueco i { width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary-color); }
 .evo-globo { position: absolute; pointer-events: none; z-index: 20; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 11px; font-size: 0.78rem; box-shadow: var(--shadow); opacity: 0; white-space: nowrap; }
 .evo-globo.visible { opacity: 1; }
@@ -215,9 +216,24 @@
             </div>
             <div class="evo-leyenda">
                 <span class="plan"><i></i>Lo que decía el presupuesto</span>
+                <span class="previsto"><i></i>Lo que se espera</span>
                 <span class="hueco"><i></i>Con el valor de alguna casa de otro mes</span>
             </div>
+            <p class="evo-frase" id="evo-prevista"></p>
             <p class="evo-frase" id="evo-frase"></p>
+            {% if prevision %}
+            <details class="evo-mas" id="mas-previsto"><summary>Lo que se espera, mes a mes</summary>
+                <div class="evo-mas-cuerpo">
+                    <div class="evo-tabla-marco"><table class="evo-tabla">
+                        <thead><tr><th>Mes</th><th>Queda</th><th>Liquidez</th><th>Financiero</th><th>Total</th></tr></thead>
+                        <tbody>{% for p in prevision %}
+                            <tr><td><a href="{% url 'finanzas:vista_distribucion' %}?mes={{ p.mes }}&anio={{ p.año|unlocalize }}">{{ p.nombre }}</a></td><td class="{% if p.queda >= 0 %}pos{% else %}neg{% endif %}">{% if p.queda >= 0 %}+{% endif %}{{ p.queda|euro:0 }}</td><td>{{ p.liquidez|euro:0 }}</td><td>{{ p.patrimonio|euro:0 }}</td><td>{{ p.total|euro:0 }}</td></tr>{% endfor %}
+                        </tbody>
+                    </table></div>
+                    <p class="evo-nota">«Queda» es lo que entra ese mes menos los gastos, con los de una vez al año repartidos. Parte de los saldos de {{ saldos_de }}.</p>
+                </div>
+            </details>
+            {% endif %}
             {{ grafico|json_script:"evo-datos" }}
         </section>
 
@@ -412,8 +428,11 @@ function dibujar() {
     raiz.querySelector('.evo-leyenda .hueco').hidden = !hueco;
     raiz.querySelector('.evo-leyenda .plan').style.display = conPlan ? '' : 'none';
     raiz.querySelector('.evo-leyenda .hueco').style.display = hueco ? '' : 'none';
+    const conPrevision = serie.previsto.some(hay);
+    raiz.querySelector('.evo-leyenda .previsto').style.display = conPrevision ? '' : 'none';
     $('evo-frase').textContent = serie.frase;
-    const valores = serie.real.concat(serie.plan).filter(hay);
+    $('evo-prevista').textContent = serie.frase_prevista;
+    const valores = serie.real.concat(serie.plan, serie.previsto).filter(hay);
     if (!valores.length) {
         pon('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 14, fill: 'currentColor', opacity: 0.6}, 'Aún no hay saldos en este periodo');
         svg.onpointermove = svg.onpointerdown = null;
@@ -429,10 +448,13 @@ function dibujar() {
         pon('line', {x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: 'currentColor', 'stroke-opacity': 0.09});
         pon('text', {x: izq - 8, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)'}, euro(v));
     });
-    const salto = W < 560 ? 2 : 1;
+    // El eje cruza de año: el primer mes escrito de cada año lo dice.
+    const salto = Math.ceil(38 / ((W - izq - der) / (n - 1)));
+    let escrito = null;
     datos.meses.forEach((m, i) => {
         if ((n - 1 - i) % salto) return;
-        pon('text', {x: x(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)'}, m.corto);
+        pon('text', {x: x(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)'}, m.corto + (m.año !== escrito ? ' ' + m.año % 100 : ''));
+        escrito = m.año;
     });
     const camino = (vals) => {
         let d = '', abierto = false;
@@ -445,6 +467,7 @@ function dibujar() {
         pon('text', {x: x(i) + (i > n / 2 ? -7 : 7), y: arr + 10, 'text-anchor': i > n / 2 ? 'end' : 'start', 'font-size': 11, 'font-weight': 600, fill: 'var(--oro)'}, 'Compra de casa');
     });
     if (conPlan) pon('path', {d: camino(serie.plan), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '5 5', opacity: 0.75});
+    if (conPrevision) pon('path', {d: camino(serie.previsto), fill: 'none', stroke: 'var(--primary-color)', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-dasharray': '0 7'});
     pon('path', {d: camino(serie.real), fill: 'none', stroke: 'var(--primary-color)', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'});
     serie.real.forEach((v, i) => {
         if (!hay(v)) return;
@@ -455,17 +478,19 @@ function dibujar() {
     const senalar = (ev) => {
         const caja = svg.getBoundingClientRect();
         const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - caja.left - izq) / (W - izq - der) * (n - 1))));
-        const real = serie.real[i], plan = serie.plan[i], antes = i ? serie.real[i - 1] : null;
-        if (!hay(real) && !hay(plan)) { quitar(); return; }
+        const real = serie.real[i], plan = serie.plan[i], previsto = hay(real) ? null : serie.previsto[i], antesPrevisto = i ? serie.previsto[i - 1] : null, antes = i ? serie.real[i - 1] : null;
+        if (!hay(real) && !hay(plan) && !hay(previsto)) { quitar(); return; }
         guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
         globo.innerHTML = '<b>' + datos.meses[i].largo + '</b>' +
             (hay(real) ? '<div><span>Hay</span><strong>' + euro(real) + '</strong></div>' : '') +
             (hay(real) && hay(antes) ? '<div><span>En el mes</span><span>' + firmado(real - antes) + '</span></div>' : '') +
+            (hay(previsto) ? '<div><span>Se espera</span><strong>' + euro(previsto) + '</strong></div>' : '') +
+            (hay(previsto) && hay(antesPrevisto) ? '<div><span>En el mes</span><span>' + firmado(previsto - antesPrevisto) + '</span></div>' : '') +
             (hay(plan) ? '<div class="neu"><span>Presupuesto</span><span>' + euro(plan) + '</span></div>' : '') +
             (datos.compras[i] ? '<div>Compra de ' + seguro(datos.compras[i]) + '</div>' : '');
         const ancho = globo.offsetWidth;
         globo.style.left = Math.max(0, Math.min(W - ancho, x(i) - ancho / 2)) + 'px';
-        globo.style.top = Math.max(0, y(hay(real) ? real : plan) - globo.offsetHeight - 14) + 'px';
+        globo.style.top = Math.max(0, y(hay(real) ? real : hay(previsto) ? previsto : plan) - globo.offsetHeight - 14) + 'px';
         globo.classList.add('visible');
     };
     const quitar = () => { globo.classList.remove('visible'); guia.setAttribute('visibility', 'hidden'); };
@@ -512,7 +537,7 @@ function proyectar(base, ahorro, años) {
 function futuro() {
     const a = lectura();
     if (!a.escenarios.length) { $('evo-futuro').textContent = ''; return; }
-    const nombres = {media: 'Como hasta ahora', mediana: 'Como un mes típico', presupuesto: 'Cumpliendo el presupuesto'};
+    const nombres = {media: 'Como hasta ahora', mediana: 'Como un mes típico', presupuesto: 'Con el presupuesto de estos meses'};
     $('evo-futuro').innerHTML = '<div class="evo-tabla-marco"><table class="evo-tabla"><thead><tr><th></th>' +
         analisis.horizontes.map((h) => '<th>' + h + (h === 1 ? ' año' : ' años') + '</th>').join('') + '</tr></thead><tbody>' +
         ['media', 'mediana', 'presupuesto'].map((k) => a.escenarios.find((e) => e.clave === k)).filter(Boolean).map((e) =>
