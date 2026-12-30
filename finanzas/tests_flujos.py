@@ -77,7 +77,7 @@ class FlujosEntreCuentasTests(TestCase):
         return next(fa for fa in f['fondos_aportaciones'] if fa['fondo'].id == fondo.id)
 
     def persona(self, f, user):
-        return next(dm for dm in f['datos_miembros'] if dm['miembro'].user == user)
+        return next(dm for dm in f['datos_miembros'] if dm['miembro'].user.id == user.id)
 
     # ── El caso de casa ─────────────────────────────────────────────────
 
@@ -205,6 +205,74 @@ class FlujosEntreCuentasTests(TestCase):
         self.mover(self.provision, self.conjunta, importe_manual=D('20'))
         self.flujo()
         self.assertEqual(sorted(orden_de_cuentas([1, 2, 3], [(1, 2), (2, 1), (3, 1)])), [1, 2, 3])
+
+    # ── Cada ingreso, en su cuenta ──────────────────────────────────────
+
+    def ingreso(self, nombre, anual, cuenta, de=None, **kw):
+        from .models import FuenteIngreso
+        return FuenteIngreso.objects.create(
+            usuario=de or self.irene, hogar=self.hogar, nombre=nombre, modo_entrada='anual',
+            importe_declarado=D(anual), es_bruto=False, num_pagas=12, activo=True, cuenta=cuenta, **kw)
+
+    def test_un_ingreso_que_llega_a_otra_cuenta_no_pasa_por_las_reglas(self):
+        self.ingreso('Guardias', '6000', self.provision)
+        self.regla('resto', self.conjunta, self.irene)
+        self.mover(self.provision, self.ahorro, 'resto')
+        f = self.flujo()
+        irene = self.persona(f, self.irene)
+        self.assertEqual((irene['ingreso_base'], irene['ingreso_otras']), (D('4500'), D('500')))
+        self.assertEqual(self.cuenta(f, self.conjunta)['queda'], D('4000'))
+        self.assertEqual(self.cuenta(f, self.nomina)['total_aportacion_base'], D('4000'))
+        self.assertEqual(self.cuenta(f, self.ahorro)['queda'], D('500'))
+
+    def test_lo_que_ya_entra_en_la_cuenta_no_lo_pone_nadie(self):
+        self.gasto('Súper', '1100', fondo=self.conjunta)
+        self.ingreso('Guardias', '4800', self.conjunta)
+        self.regla('cubrir_fondo', self.conjunta)
+        f = self.flujo()
+        self.assertEqual(self.cuenta(f, self.conjunta)['total_aportacion_base'], D('1100'))
+        self.assertEqual(f['calculos_cubrir'][0]['necesidad'], D('700'))
+
+    def test_lo_que_no_se_reparte_no_lo_mueve_nadie_en_la_otra_cuenta(self):
+        self.ingreso('Alquiler', '12000', self.conjunta, incluir_en_distribucion=False)
+        self.ingreso('Beca', '1200', self.nomina, de=self.adrian)
+        self.mover(self.conjunta, self.ahorro, 'resto')
+        f = self.flujo()
+        self.assertEqual(self.cuenta(f, self.conjunta)['queda'], D('1000'))
+        self.assertEqual(self.cuenta(f, self.ahorro)['queda'], D('0'))
+        self.assertEqual(self.persona(f, self.irene)['queda_en_cuenta'], D('4100'))
+        self.assertEqual(f['total_ahorro'], D('0'))
+
+    def test_elegir_la_cuenta_de_un_ingreso(self):
+        from core.models import Hogar
+        from .models import FondoFamiliar
+        g = self.ingreso('Guardias', '6000', None)
+        url = reverse('finanzas:elegir_cuenta_ingreso', args=[g.id])
+        ajeno = FondoFamiliar.objects.create(hogar=Hogar.objects.create(nombre='Otro'), nombre='X')
+        self.assertEqual(self.client.post(url, {'fondo_id': ajeno.id}).status_code, 404)
+        self.client.post(url, {'fondo_id': self.conjunta.id})
+        g.refresh_from_db()
+        self.assertEqual(g.cuenta, self.conjunta)
+        r = self.client.get(reverse('finanzas:vista_distribucion'))
+        self.assertContains(r, 'Guardias de Irene')
+        self.client.post(url, {'fondo_id': ''})
+        g.refresh_from_db()
+        self.assertIsNone(g.cuenta)
+
+    def test_corregir_en_un_mes_cerrado_un_ingreso_de_otra_cuenta(self):
+        from .cierres import congelar_mes, flujo_del_mes
+        from .models import AjusteIngresoMensual, CierreMensual
+        g = self.ingreso('Guardias', '6000', self.conjunta)
+        CierreMensual.objects.all().delete()
+        anio = datetime.date.today().year - 1
+        congelar_mes(self.hogar, anio, 5)
+        AjusteIngresoMensual.objects.create(fuente=g, mes=5, importe_real=D('800'), **{'año': anio})
+        f = flujo_del_mes(self.hogar, 5, anio)
+        self.assertEqual(self.cuenta(f, self.conjunta)['queda'], D('800'))
+        self.assertEqual(self.cuenta(f, self.nomina)['queda'], D('4000'))
+        self.assertEqual(self.persona(f, self.irene)['libre_base'], D('4000'))
+        r = self.client.get(reverse('finanzas:vista_distribucion'), {'mes': 5, 'anio': anio})
+        self.assertContains(r, 'cobrado en Conjunta')
 
     # ── Pantallas ───────────────────────────────────────────────────────
 

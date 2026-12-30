@@ -246,8 +246,26 @@
         <div class="cobra-cuentas">
             <span>Cobra <b class="numero">{{ dm.ingreso_base|euro:2 }}</b></span>
             <span>{% if dm.cuenta %}Primero se quedan ahí{% else %}Primero aparta{% endif %} <b class="numero cobra-gasto">{{ dm.gastos_en_cuenta|euro:2 }}</b> {% if dm.cuenta %}para los gastos de esa cuenta{% else %}para sus gastos{% endif %}</span>
-            <span>Reparte <b class="numero">{{ dm.ingreso_base|menos:dm.gastos_en_cuenta|euro:2 }}</b></span>
+            {% if dm.ingreso_otras %}<span>Llega a otras cuentas <b class="numero">{{ dm.ingreso_otras|euro:2 }}</b></span>{% endif %}
+            <span>Reparte <b class="numero">{{ c.reparte|euro:2 }}</b></span>
         </div>
+        {% if c.fuentes %}
+        <details class="cobra-ingresos"{% if c.otras %} open{% endif %}>
+            <summary>¿Algún ingreso llega a otra cuenta?</summary>
+            <p class="cobra-nota">Lo que llega a otra cuenta entra directo ahí y no pasa por las reglas de {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}.</p>
+            {% for f in c.fuentes %}
+            <form method="post" action="{% url 'finanzas:elegir_cuenta_ingreso' f.id %}">
+                {% csrf_token %}<span>{{ f.nombre }}{% if not f.incluir_en_distribucion %} <span class="cobra-nota">· no se reparte</span>{% endif %}</span>
+                <select name="fondo_id" class="sel-sm" onchange="this.form.submit()" aria-label="Cuenta en la que se cobra {{ f.nombre }}">
+                    <option value="">{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}Su cuenta{% endif %}</option>
+                    {% for q in cuentas_de_cobro %}{% if q.id != c.elegida %}<option value="{{ q.id }}"{% if q.id == f.cuenta_id %} selected{% endif %}>{{ q.nombre }}</option>{% endif %}{% endfor %}
+                </select>
+            </form>
+            {% endfor %}
+        </details>
+        {% elif dm.cobra_fuera %}
+        <p class="cobra-nota">{% for x in dm.cobra_fuera %}{{ x.nombre }}: {{ x.importe|euro:2 }} en {{ x.cuenta }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+        {% endif %}
     </div>
     {% endwith %}{% endfor %}
     </div>
@@ -435,7 +453,7 @@
         <div class="fondo-estado-filas">
             <div class="fe-fila fe-grupo"><span>Entra</span><span class="fe-val" style="color:var(--success);">+{{ fa.total_aportacion_base|euro:2 }}</span></div>
             {% for e in fa.entradas %}
-            <div class="fe-fila fe-detalle"><span>{% if e.clase == 'ingreso' %}Lo que cobra {{ e.origen }}{% else %}de {{ e.origen }}{% endif %}</span><span class="fe-val">{{ e.importe|euro:2 }}</span></div>
+            <div class="fe-fila fe-detalle"><span>{% if e.clase == 'ingreso' %}Lo que cobra {{ e.origen }}{% elif e.clase == 'directo' %}{{ e.origen }}{% else %}de {{ e.origen }}{% endif %}</span><span class="fe-val">{{ e.importe|euro:2 }}</span></div>
             {% endfor %}
             {% if fa.gastos_cubiertos > 0 %}
             <div class="fe-fila fe-grupo"><span>Paga gastos</span><span class="fe-val" style="color:var(--danger);">−{{ fa.gastos_cubiertos|euro:2 }}</span></div>
@@ -552,6 +570,7 @@
             {% if dm.gastos_en_cuenta > 0 %}<div class="resumen-row"><span class="rl">{% if dm.cuenta %}Gastos que paga {{ dm.cuenta.nombre }}{% else %}Gastos solo suyos{% endif %}</span><span style="color:var(--danger);">−{{ dm.gastos_en_cuenta|euro:2 }}</span></div>{% endif %}
             <div class="resumen-row"><span class="rl">Transferencias</span><span style="color:var(--uc);">−{{ dm.aportaciones_total|euro:2 }}</span></div>
             {% if dm.ingreso_fuera %}<div class="resumen-row"><span class="rl">No se reparte ({% for fr in dm.fuera_reparto %}{{ fr.fuente }}{% if not forloop.last %}, {% endif %}{% endfor %})</span><span style="color:var(--success);">+{{ dm.ingreso_fuera|euro:2 }}</span></div>{% endif %}
+            {% for x in dm.cobra_fuera %}<div class="resumen-row"><span class="rl">{{ x.nombre }}, cobrado en {{ x.cuenta }}</span><span>−{{ x.importe|euro:2 }}</span></div>{% endfor %}
             <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span><span style="color:{% if dm.queda_en_cuenta >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.queda_en_cuenta|euro:2 }}</span></div>
         </div>
     </div>
@@ -794,6 +813,13 @@
 .cobra-quien select { max-width:100%; width:auto; }
 .resumen-row > span:last-child { white-space:nowrap; }
 .cobra-nota { color:var(--muted); font-size:0.8rem; }
+.cobra-ingresos { margin-top:8px; font-size:0.82rem; }
+.cobra-ingresos summary { cursor:pointer; color:var(--primary-color); padding:6px 0; }
+.cobra-ingresos p { margin:0 0 6px; }
+.cobra-ingresos form { display:flex; align-items:center; justify-content:space-between; gap:6px 12px; flex-wrap:wrap; margin:0; padding:7px 0; border-top:1px solid var(--border); }
+.cobra-ingresos form > span { min-width:0; overflow-wrap:anywhere; }
+.cobra-ingresos select { max-width:100%; }
+@media (max-width:700px) { .cobra-ingresos select { width:100%; font-size:16px; min-height:44px; } }
 .cobra-nota a { color:var(--primary-color); }
 .cobra-cuentas { display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:8px; font-size:0.8rem; color:var(--muted); }
 .cobra-cuentas b { color:var(--text-color); font-variant-numeric:tabular-nums; }

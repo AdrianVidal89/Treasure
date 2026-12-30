@@ -72,7 +72,8 @@ def desglose_ahorro(d):
     for fa in d.get('fondos_aportaciones') or []:
         fondo = fa.get('fondo')
         tipo = _attr(fondo, 'tipo_fondo', 'comun')
-        neta = fa.get('total_aportacion_neta') or _CERO
+        # Lo que no se reparte también está en la cuenta, pero ya se ha contado.
+        neta = (fa.get('total_aportacion_neta') or _CERO) - (fa.get('ingreso_aparte') or _CERO)
         cub = fa.get('gastos_cubiertos') or _CERO
         # Un fondo puede pagar también gastos personales: esos no son de los
         # del hogar que se buscan abajo como «sin fondo».
@@ -80,9 +81,8 @@ def desglose_ahorro(d):
         cubiertos += cub if cub_hogar is None else cub_hogar
 
         if fa.get('cobra'):
-            # La cuenta donde cobra alguien: lo que queda es suyo. Lo que no se
-            # reparte también está ahí, pero ya se ha contado arriba.
-            importe = neta - cub - (fa.get('ingreso_aparte') or _CERO)
+            # La cuenta donde cobra alguien: lo que queda es suyo.
+            importe = neta - cub
             clase = 'en_cuenta' if importe > 0 else 'falta'
         elif tipo == 'inversion':
             clase, importe = 'inversion', neta - cub

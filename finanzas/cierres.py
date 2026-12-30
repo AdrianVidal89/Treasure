@@ -114,6 +114,29 @@ def _sumar_a_su_cuenta(fondos_aportaciones, uid, delta, pasar=lambda v: v):
                 e['importe'] = pasar(Decimal(e['importe']) + delta)
 
 
+def _sumar_a_otra_cuenta(detalle, fuente, delta):
+    """Igual, para un ingreso que se cobra en otra cuenta que no es la suya."""
+    for fa in detalle.get('fondos_aportaciones') or []:
+        if (fa.get('fondo') or {}).get('id') != fuente['cuenta_id']:
+            continue
+        for clave in ('total_aportacion_base', 'total_aportacion_neta', 'queda', 'libre_fondo'):
+            if fa.get(clave) is not None:
+                fa[clave] = _plano(Decimal(fa[clave]) + delta)
+        entrada = next((e for e in fa['entradas'] if e.get('fuente_id') == fuente['id']), None)
+        if entrada is None:
+            entrada = {'origen': fuente['nombre'], 'concepto': fuente['nombre'], 'importe': '0.00',
+                       'clase': 'directo', 'fuente_id': fuente['id']}
+            fa['entradas'].append(entrada)
+        entrada['importe'] = _plano(Decimal(entrada['importe']) + delta)
+        # Si es la cuenta donde cobra otra persona, es dinero de esa persona.
+        for dm in detalle.get('datos_miembros', []):
+            if fa.get('cobra_uid') and dm['miembro']['user']['id'] == fa['cobra_uid']:
+                for clave in ('libre_base', 'recibido', 'queda_en_cuenta'):
+                    dm[clave] = _plano(Decimal(dm[clave]) + delta)
+                return delta
+    return Decimal('0')
+
+
 def _cuadrar_ingresos(flujo, total):
     """Ajusta lo que ingresó cada uno para que sume el total registrado.
 
@@ -341,13 +364,17 @@ def corregir_ingreso_cerrado(hogar, año, mes):
         for a in AjusteIngresoMensual.objects.filter(año=año, mes=mes, fuente__hogar=hogar)
     }
     detalle = cierre.detalle
-    total_delta = Decimal('0')
+    total_delta = personal_delta = Decimal('0')
     for dm in detalle.get('datos_miembros', []):
-        nuevo = Decimal('0')
+        nuevo = en_otras = Decimal('0')
         ajustes_mes = []
         for f in dm.get('por_fuente', []):
             declarado = f['id'] in ajustes
             importe = ajustes[f['id']] if declarado else Decimal(f['previsto'])
+            if f.get('cuenta_id') and importe != Decimal(f['importe']):
+                cambio = importe - Decimal(f['importe'])
+                en_otras += cambio
+                personal_delta += _sumar_a_otra_cuenta(detalle, f, cambio)
             f['importe'], f['declarado'] = _plano(importe), declarado
             nuevo += importe
             if declarado:
@@ -359,6 +386,11 @@ def corregir_ingreso_cerrado(hogar, año, mes):
         delta = nuevo - Decimal(dm['ingreso_base'])
         total_delta += delta
         dm['ingreso_base'] = _plano(nuevo)
+        if en_otras:
+            dm['ingreso_otras'] = _plano(Decimal(dm['ingreso_otras']) + en_otras)
+        # De aquí en adelante, solo lo que pasa por su cuenta.
+        delta -= en_otras
+        personal_delta += delta
         dm['libre_base'] = _plano(Decimal(dm['libre_base']) + delta)
         if 'queda_en_cuenta' in dm:
             dm['queda_en_cuenta'] = _plano(Decimal(dm['queda_en_cuenta']) + delta)
@@ -378,7 +410,7 @@ def corregir_ingreso_cerrado(hogar, año, mes):
     cierre.ingreso += total_delta
     if cierre.libre is not None:
         cierre.libre += total_delta
-    detalle['libre_personal'] = _plano(Decimal(detalle.get('libre_personal') or '0') + total_delta)
+    detalle['libre_personal'] = _plano(Decimal(detalle.get('libre_personal') or '0') + personal_delta)
     total = cierre.ingreso
     for dm in detalle.get('datos_miembros', []):
         ingreso = Decimal(dm['ingreso_base'])
