@@ -71,6 +71,8 @@ urlpatterns = [
     path('ingresos/crear/', views_ingresos.crear_ingreso, name='crear_ingreso'),
     path('ingresos/<int:ingreso_id>/editar/', views_ingresos.editar_ingreso, name='editar_ingreso'),
     path('ingresos/<int:ingreso_id>/eliminar/', views_ingresos.eliminar_ingreso, name='eliminar_ingreso'),
+    path('ingresos/situacion/', views_ingresos.guardar_situacion, name='guardar_situacion'),
+    path('ingresos/situacion/<int:situacion_id>/eliminar/', views_ingresos.eliminar_situacion, name='eliminar_situacion'),
     path('ingresos/destino/crear/', views_ingresos.crear_destino, name='crear_destino'),
     path('ingresos/ajax/simular-neto/', views_ingresos.simular_neto, name='simular_neto'),
 

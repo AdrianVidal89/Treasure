@@ -2,7 +2,8 @@
 Motor de distribución de Treasure.
 
 Flujo:
-  1. Ingresos: base mensual + puntuales del mes + override AjusteIngresoMensual
+  1. Ingresos: base mensual + puntuales del mes; en una situación especial (una
+     baja), lo que diga ella; y por encima de todo, AjusteIngresoMensual
   2. Gastos: los de cada persona, y los de la cuenta en la que cobra, restan
      de su libre antes que ninguna regla (se quedan en su cuenta)
   3. Reglas de reparto → aportaciones a fondos
@@ -20,8 +21,12 @@ import datetime
 from .models import (
     FuenteIngreso, PartidaGasto, ReglaReparto,
     FondoFamiliar, SubsobreFondo, AjusteIngresoMensual,
+    SituacionEspecial,
 )
 from .fiscal import calcular_neto_anual
+
+MESES = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+         'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +79,8 @@ class DatosReparto:
         for f in FuenteIngreso.objects.filter(hogar=hogar, activo=True):
             self._fuentes.setdefault(f.usuario_id, []).append(f)
         self._ajustes = {}
+        self._situaciones = list(
+            SituacionEspecial.objects.filter(hogar=hogar).prefetch_related('lineas'))
 
     def fuentes_de(self, user_id, en_reparto=None):
         fuentes = self._fuentes.get(user_id, [])
@@ -91,6 +98,20 @@ class DatosReparto:
                 )
             }
         return self._ajustes[anio].get((fuente.id, mes))
+
+    def situaciones_de(self, user_id, mes, anio):
+        """Las situaciones especiales de una persona ese mes."""
+        return [s for s in self._situaciones if s.usuario_id == user_id and s.cubre(anio, mes)]
+
+    def especial(self, fuente, mes, anio):
+        """Lo que se cobra de una fuente por una situación especial, o None si
+        ese mes es normal. Si se pisan dos, manda la que empezó después."""
+        importe = None
+        for s in self.situaciones_de(fuente.usuario_id, mes, anio):
+            for linea in s.lineas.all():
+                if linea.fuente_id == fuente.id:
+                    importe = linea.importe
+        return importe
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +141,13 @@ def _neto_fuente_mes(f, mes, anio, usar_ajuste=True, datos=None):
     if ajuste and ajuste.importe_real is not None:
         return ajuste.importe_real, pond, True
 
-    if f.es_mensual_recurrente and f.incluir_en_mensual:
+    especial = datos.especial(f, mes, anio) if datos is not None else None
+    if especial == 0:
+        return Decimal('0'), pond, False
+
+    if especial is not None and f.es_mensual_recurrente:
+        base_mensual = especial
+    elif f.es_mensual_recurrente and f.incluir_en_mensual:
         base_mensual = round(f.importe_mensual_base * ratio, 2)
     else:
         base_mensual = Decimal('0')
@@ -131,9 +158,18 @@ def _neto_fuente_mes(f, mes, anio, usar_ajuste=True, datos=None):
             extra_mes += round(f.importe_paga_extra * ratio, 2)
     elif f.modo_entrada == 'periodo' and f.periodicidad != 'mensual':
         if mes in f.cobro_meses:
-            extra_mes += round(f.importe_declarado * ratio, 2)
+            extra_mes += especial if especial is not None else round(f.importe_declarado * ratio, 2)
 
     return base_mensual + extra_mes, pond, False
+
+
+def _base_del_mes(f, mes, anio, datos):
+    """La base mensual de una fuente ESE mes: la de siempre o, en una
+    situación especial, la suya."""
+    especial = datos.especial(f, mes, anio)
+    if especial is None:
+        return _neto_fuente_base(f)[0]
+    return especial if f.es_mensual_recurrente else Decimal('0')
 
 
 def _neto_fuente_base(f):
@@ -246,13 +282,13 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                     'miembro': m.user.first_name or m.user.username,
                     'importe_mes': b, 'en_reparto': True,
                 })
-            b_base, _ = _neto_fuente_base(f)
+            b_base = _base_del_mes(f, mes, anio, datos)
             # Lo cobrado por cada fuente y lo que se preveía: si un mes cerrado
             # se corrige después, se cambia solo esa fuente (ver cierres.py).
             por_fuente.append({
                 'ponderado': p, 'cuenta_id': f.cuenta_id,
                 'id': f.id, 'nombre': f.nombre, 'importe': b, 'declarado': tiene_ajuste,
-                'previsto': _neto_fuente_mes(f, mes, anio, usar_ajuste=False)[0] if tiene_ajuste else b,
+                'previsto': _neto_fuente_mes(f, mes, anio, usar_ajuste=False, datos=datos)[0] if tiene_ajuste else b,
             })
 
             if tiene_ajuste:
@@ -274,7 +310,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         # (las transferencias) donde se decide si se reparte o se queda aparte.
         fuera_miembro = []
         for f in datos.fuentes_de(m.user_id, en_reparto=False):
-            base, _ = _neto_fuente_base(f)
+            base = _base_del_mes(f, mes, anio, datos)
             del_mes, _, declarado = _neto_fuente_mes(f, mes, anio, datos=datos)
             item = {
                 'id': f.id, 'cuenta_id': f.cuenta_id,
@@ -320,6 +356,8 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             'ingreso_total': ing_base + ingreso_fuera,
             'por_fuente': por_fuente,
             'origen_ingreso': origen_ingreso,
+            'situaciones': [{'nombre': s.nombre, 'hasta': f'{MESES[s.hasta.month]} de {s.hasta.year}'}
+                            for s in datos.situaciones_de(m.user_id, mes, anio)],
             'gastos_individuales': Decimal('0'),
             'aportacion_hogar_informativa': Decimal('0'),
             'proporcion': Decimal('0'),

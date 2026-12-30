@@ -532,13 +532,16 @@ class ElegirGastosTests(BaseFlujos):
     def test_los_meses_cerrados_no_cambian(self):
         from .cierres import congelar_meses_cerrados, flujo_del_mes
         from .models import CierreMensual
+        hoy = datetime.date.today()
+        abierto = (hoy.month, hoy.year)
+        cerrado = (hoy.month - 1, hoy.year) if hoy.month > 1 else (12, hoy.year - 1)
         ss = self.crear(modo_importe='bloque', bloque='fijo')
         CierreMensual.objects.all().delete()   # la foto, con el envío ya creado
-        congelar_meses_cerrados(self.hogar, 2026)
+        congelar_meses_cerrados(self.hogar, cerrado[1])
         self.client.post(reverse('finanzas:editar_subsobres', args=[ss.id]), {
             'modo_importe': 'bloque', 'bloque': 'fijo', 'menos_ids': str(self.hipoteca.id),
             'fondo_destino_id': self.provision.id, 'que_los_pague': '1'})
-        importe = lambda mes: [x['importe'] for fa in flujo_del_mes(self.hogar, mes, 2026)['fondos_aportaciones']
+        importe = lambda cual: [x['importe'] for fa in flujo_del_mes(self.hogar, *cual)['fondos_aportaciones']
                                for x in fa['subsobres']]
-        self.assertEqual(importe(6), [D('1040')])
-        self.assertEqual(importe(12), [D('140')])
+        self.assertEqual(importe(cerrado), [D('1040')])
+        self.assertEqual(importe(abierto), [D('140')])

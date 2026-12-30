@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load custom_filters %}
+{% load custom_filters l10n %}
 {% block title %}Ingresos - Treasure{% endblock %}
 {% block body_class %}dashboard-background{% endblock %}
 
@@ -37,7 +37,7 @@
 
     <!-- POR MIEMBRO -->
     {% for grupo in ingresos_por_miembro %}
-    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(17,26,51,.06); margin-bottom: 24px;">
+    <div id="persona-{{ grupo.miembro.user.id|unlocalize }}" style="scroll-margin-top: 80px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; box-shadow: 0 1px 2px rgba(17,26,51,.06); margin-bottom: 24px;">
 
         <!-- Header miembro -->
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px;">
@@ -131,6 +131,25 @@
         <div style="color: var(--muted); font-style: italic; padding: 12px;">Sin ingresos registrados. <a href="{% url 'finanzas:crear_ingreso' %}" style="color: var(--primary-color);">Añadir ingreso</a></div>
         {% endfor %}
 
+        {% if grupo.fuentes %}
+        <div class="situ">
+            {% for x in grupo.situaciones %}
+            <div class="situ-fila{% if x.pasada %} pasada{% endif %}">
+                <div class="situ-que">
+                    <b>{{ x.s.nombre }}</b> <span>{{ x.cuando }}{% if x.ahora %} · ahora{% elif x.pasada %} · terminada{% endif %}</span>
+                    <small>{% for li in x.lineas %}{{ li.fuente.nombre }}: {% if li.importe %}{{ li.importe|euro:0 }}{% else %}no se cobra{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</small>
+                </div>
+                <button type="button" class="btn btn-secondary btn-mini" data-situacion="{{ x.s.id|unlocalize }}">Cambiar</button>
+                <form method="post" action="{% url 'finanzas:eliminar_situacion' x.s.id %}" onsubmit="return confirm('¿Quitar esta situación? Vuelve lo de siempre.')">
+                    {% csrf_token %}<button type="submit" class="btn-inline-danger" title="Quitar" aria-label="Quitar {{ x.s.nombre }}"><svg class="icon"><use href="#i-trash"/></svg></button>
+                </form>
+            </div>
+            {% endfor %}
+            <button type="button" class="btn btn-secondary btn-mini" data-nueva="{{ grupo.miembro.user.id|unlocalize }}">+ Situación especial</button>
+            {% if not grupo.situaciones %}<span class="situ-ayuda">Una baja, una reducción de jornada… durante unos meses.</span>{% endif %}
+        </div>
+        {% endif %}
+
     </div>
     {% endfor %}
 
@@ -167,5 +186,120 @@
         </form>
     </div>
 </div>
+
+<!-- SITUACIÓN ESPECIAL -->
+<style>
+.situ { margin-top: 14px; }
+.situ-fila { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 10px; font-size: 0.88rem; }
+.situ-fila.pasada { opacity: 0.6; }
+.situ-fila form { margin: 0; }
+.situ-que { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.situ-que span, .situ-que small, .situ-ayuda { color: var(--muted); }
+.situ-que small { display: block; margin-top: 2px; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.situ-ayuda { font-size: 0.78rem; margin-left: 8px; }
+.situ-velo { display: none; position: fixed; inset: 0; background: var(--velo); z-index: 2000; justify-content: center; align-items: center; }
+.situ-velo.active { display: flex; }
+.situ-caja { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; padding: 24px; width: 92%; max-width: 520px; max-height: 88dvh; overflow-y: auto; box-sizing: border-box; }
+.situ-caja h2 { margin: 0 0 4px; font-size: 1.1rem; color: var(--text-color); }
+.situ-caja p { margin: 0 0 16px; font-size: 0.83rem; color: var(--muted); line-height: 1.45; }
+.situ-caja label { display: block; font-size: 0.78rem; color: var(--muted); margin: 0 0 5px; }
+.situ-caja input, .situ-caja select { width: 100%; box-sizing: border-box; padding: 9px 11px; background: var(--app-bg); border: 1px solid var(--border-strong); border-radius: 8px; color: var(--text-color); font: inherit; font-size: 0.9rem; }
+.situ-fechas { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+.situ-ing { display: grid; grid-template-columns: 1fr 150px 120px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 0.88rem; }
+.situ-ing > span { min-width: 0; overflow-wrap: anywhere; }
+.situ-ing small { display: block; color: var(--muted); font-size: 0.76rem; font-variant-numeric: tabular-nums; }
+.situ-ing input[hidden] { display: none; }
+.situ-caja .situ-total { margin: 14px 0; color: var(--text-color); font-variant-numeric: tabular-nums; }
+.situ-botones { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 640px) {
+    .situ-caja { padding: 18px 16px; }
+    .situ-caja input, .situ-caja select { font-size: 16px; min-height: 44px; }
+    .situ .btn, .situ .btn-inline-danger { min-height: 44px; min-width: 44px; }
+    .situ-ing { grid-template-columns: 1fr 1fr; } .situ-ing > span { grid-column: 1 / -1; }
+    .situ-ayuda { display: block; margin: 6px 0 0; }
+}
+</style>
+<div id="situ-velo" class="situ-velo">
+    <form method="post" action="{% url 'finanzas:guardar_situacion' %}" class="situ-caja" role="dialog" aria-modal="true" aria-labelledby="situ-titulo">
+        {% csrf_token %}
+        <input type="hidden" name="usuario_id"><input type="hidden" name="situacion_id">
+        <h2 id="situ-titulo">Situación especial</h2>
+        <p>Mientras dure, Distribución y Evolución cuentan con esto. Después vuelve solo lo de siempre.</p>
+        <label for="situ-nombre">Qué es</label>
+        <input type="text" name="nombre" id="situ-nombre" maxlength="100" placeholder="Ej: Baja maternal" required>
+        <div class="situ-fechas">
+            <div><label for="situ-mes">Desde</label><select name="mes" id="situ-mes">{% for n, m in meses %}<option value="{{ n }}">{{ m }}</option>{% endfor %}</select></div>
+            <div><label for="situ-anio">Año</label><input type="number" name="anio" id="situ-anio" min="2000" max="2100" required></div>
+            <div><label for="situ-meses">Cuántos meses</label><input type="number" name="meses" id="situ-meses" min="1" max="120" required></div>
+        </div>
+        <p id="situ-fin"></p>
+        <div id="situ-ingresos"></div>
+        <p class="situ-total" id="situ-total" aria-live="polite"></p>
+        <div class="situ-botones">
+            <button type="button" class="btn btn-secondary" id="situ-cancelar">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+    </form>
+</div>
+{{ situaciones_datos|json_script:"situ-datos" }}
+<script>
+(() => {
+const datos = JSON.parse(document.getElementById('situ-datos').textContent);
+const velo = document.getElementById('situ-velo'), form = velo.querySelector('form'), caja = document.getElementById('situ-ingresos');
+const MESES = [{% for n, m in meses %}'{{ m }}'{% if not forloop.last %}, {% endif %}{% endfor %}];
+const euro = (v) => Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €';
+let ingresos = [];
+
+function cuentas() {
+    const mes = +form.mes.value, anio = +form.anio.value, n = +form.meses.value;
+    const fin = anio * 12 + mes - 1 + n - 1;
+    document.getElementById('situ-fin').textContent = anio && n > 0 ? 'Hasta ' + MESES[fin % 12] + ' de ' + Math.floor(fin / 12) + ', incluido.' : '';
+    let antes = 0, ahora = 0;
+    ingresos.forEach((f) => {
+        const modo = form['modo_' + f.id].value, campo = form['importe_' + f.id];
+        campo.hidden = modo !== 'otro'; campo.required = modo === 'otro';
+        if (!f.mensual) return;
+        antes += f.normal;
+        ahora += modo === 'igual' ? f.normal : modo === 'nada' ? 0 : +campo.value || 0;
+    });
+    document.getElementById('situ-total').textContent = 'Un mes normal pasaría de ' + euro(antes) + ' a ' + euro(ahora) + '.';
+}
+
+function abrir(persona, id) {
+    const s = id ? datos.situaciones[id] : null;
+    ingresos = datos.personas[persona];
+    form.reset();
+    form.usuario_id.value = persona; form.situacion_id.value = id || '';
+    form.nombre.value = s ? s.nombre : '';
+    form.mes.value = s ? s.mes : {{ hoy.month }}; form.anio.value = s ? s.anio : {{ hoy.year|unlocalize }}; form.meses.value = s ? s.meses : 3;
+    caja.replaceChildren(...ingresos.map((f) => {
+        const fila = document.createElement('div'), importe = s ? s.lineas[f.id] : undefined;
+        fila.className = 'situ-ing';
+        fila.innerHTML = '<span><b></b><small></small></span><select><option value="igual">Igual que siempre</option><option value="nada">No se cobra</option><option value="otro">Otro importe</option></select><input type="number" step="0.01" min="0" inputmode="decimal" placeholder="€ netos">';
+        fila.querySelector('b').textContent = f.nombre;
+        fila.querySelector('small').textContent = 'Siempre: ' + euro(f.normal) + (f.mensual ? ' al mes' : ' cada pago');
+        const [sel, campo] = [fila.querySelector('select'), fila.querySelector('input')];
+        sel.name = 'modo_' + f.id; campo.name = 'importe_' + f.id;
+        sel.setAttribute('aria-label', f.nombre + ': qué pasa'); campo.setAttribute('aria-label', f.nombre + ': euros netos');
+        sel.value = importe === undefined ? 'igual' : importe === 0 ? 'nada' : 'otro';
+        campo.value = importe || '';
+        return fila;
+    }));
+    cuentas();
+    velo.classList.add('active');
+    form.nombre.focus();
+}
+const cerrar = () => velo.classList.remove('active');
+form.addEventListener('input', cuentas);
+document.getElementById('situ-cancelar').addEventListener('click', cerrar);
+velo.addEventListener('pointerdown', (e) => { if (e.target === velo) cerrar(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrar(); });
+document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nueva], [data-situacion]');
+    if (!b) return;
+    if (b.dataset.nueva) abrir(b.dataset.nueva); else abrir(datos.situaciones[b.dataset.situacion].persona, b.dataset.situacion);
+});
+})();
+</script>
 
 {% endblock %}

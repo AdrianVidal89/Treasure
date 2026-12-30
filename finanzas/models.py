@@ -1522,6 +1522,50 @@ class AjusteIngresoMensual(models.Model):
         return f"{self.fuente.nombre} {self.mes}/{self.año}: {self.importe_real}€"
 
 
+class SituacionEspecial(models.Model):
+    """Una temporada en la que alguien no cobra lo de siempre: una baja, una
+    reducción de jornada, una excedencia.
+
+    Mientras dura, lo previsto de cada ingreso es lo que diga su línea; el que
+    no tiene línea sigue igual. No toca el ingreso: al acabar, todo vuelve solo
+    a lo normal. Lo declarado como cobrado en un mes manda por encima."""
+
+    hogar = models.ForeignKey('core.Hogar', on_delete=models.CASCADE, related_name='situaciones')
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='situaciones')
+    nombre = models.CharField(max_length=100)
+    desde = models.DateField(help_text='Día 1 del primer mes')
+    hasta = models.DateField(help_text='Día 1 del último mes, incluido')
+
+    class Meta:
+        ordering = ['desde', 'id']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.desde:%m/%Y} a {self.hasta:%m/%Y})"
+
+    def cubre(self, anio, mes):
+        return self.desde <= date(anio, mes, 1) <= self.hasta
+
+    @property
+    def meses(self):
+        return (self.hasta.year - self.desde.year) * 12 + self.hasta.month - self.desde.month + 1
+
+
+class LineaSituacion(models.Model):
+    """Lo que se cobra de un ingreso, neto, mientras dura la situación: al mes
+    o, si no es mensual, cada vez que toca. Cero es que no se cobra."""
+
+    situacion = models.ForeignKey(SituacionEspecial, on_delete=models.CASCADE, related_name='lineas')
+    fuente = models.ForeignKey(FuenteIngreso, on_delete=models.CASCADE, related_name='lineas_situacion')
+    importe = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ['fuente__nombre']
+        unique_together = ('situacion', 'fuente')
+
+    def __str__(self):
+        return f"{self.fuente.nombre}: {self.importe}€"
+
+
 class SubsobreFondo(models.Model):
     TIPO_CHOICES = [
         ('gasto_fijo', 'Cubre gasto fijo del hogar'),
