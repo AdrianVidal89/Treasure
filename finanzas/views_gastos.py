@@ -437,7 +437,12 @@ def editar_partida(request, partida_id):
             partida.plazos = []
         partida.mes_pago = mes_pago
         responsable_id = request.POST.get('responsable_id')
-        partida.responsable_id = int(responsable_id) if responsable_id else None
+        nuevo_responsable = int(responsable_id) if responsable_id else None
+        if nuevo_responsable != partida.responsable_id and nuevo_responsable:
+            # Pasa a ser personal: lo paga la cuenta de esa persona, no la que
+            # lo pagaba como gasto de todos (se puede volver a asignar en Fondos).
+            partida.fondo_asignado = None
+        partida.responsable_id = nuevo_responsable
         costes_activo.asignar(
             partida, costes_activo.resolver(hogar, request.POST.get('activo') or ''),
         )

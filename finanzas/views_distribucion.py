@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.http import JsonResponse
+from django.urls import reverse
 from decimal import Decimal
 
 from .models import (
@@ -82,6 +83,43 @@ def vista_distribucion(request):
         hogar=hogar, activo=True, responsable__isnull=True
     ).exclude(periodicidad='puntual').select_related('categoria', 'fondo_asignado')
 
+    # Las cuentas en el orden en que pasa el dinero: primero donde se cobra,
+    # luego las que reciben de ellas. Las fotos antiguas no lo guardan.
+    posicion = {fid: i for i, fid in enumerate(datos.get('orden_cuentas') or [])}
+    datos['fondos_aportaciones'].sort(
+        key=lambda fa: posicion.get(getattr(fa['fondo'], 'id', None), len(posicion)))
+
+    for dm in datos['datos_miembros']:
+        # Lo que no guardaban las fotos de antes.
+        dm.setdefault('gastos_en_cuenta', dm.get('gastos_individuales') or Decimal('0'))
+        dm.setdefault('queda_en_cuenta', dm['libre_base'] + (dm.get('ingreso_fuera') or Decimal('0')))
+    cuenta_de = {
+        dm['miembro'].user.id: dm['cuenta'].nombre
+        for dm in datos['datos_miembros'] if dm.get('cuenta')
+    }
+    for regla in reglas:
+        origen = cuenta_de.get(regla['usuario_id'] if isinstance(regla, dict) else regla.usuario_id, '')
+        if isinstance(regla, dict):
+            regla['cuenta_origen'] = origen
+        else:
+            regla.cuenta_origen = origen
+
+    # Dónde cobra cada uno: solo sirven sus propias cuentas.
+    donde_cobra = [{
+        'dm': dm,
+        'opciones': [f for f in fondos
+                     if f.tipo_fondo == 'comun' and f.propietario_id == dm['miembro'].user.id],
+        'elegida': getattr(dm.get('cuenta'), 'id', None),
+    } for dm in datos['datos_miembros']]
+
+    # Los movimientos que este mes no mueven nada también se listan: si no,
+    # se crea uno y parece que no se ha guardado.
+    activos = {ss['id'] for fa in datos['fondos_aportaciones'] for ss in fa['subsobres']}
+    movimientos_parados = [] if solo_lectura else [
+        ss for ss in SubsobreFondo.objects.filter(fondo__hogar=hogar, activo=True)
+        .select_related('fondo', 'fondo_destino') if ss.id not in activos
+    ]
+
     anios = [anio - 1, anio, anio + 1]
 
     from .ahorro import desglose_ahorro
@@ -104,6 +142,8 @@ def vista_distribucion(request):
         'ah': desglose_ahorro(datos),
         'fondos': fondos,
         'fondos_quietos': fondos_quietos,
+        'donde_cobra': donde_cobra,
+        'movimientos_parados': movimientos_parados,
         'reglas': reglas,
         'solo_lectura': solo_lectura,
         'mes_hoy_nombre': MESES[hoy.month - 1][1],
@@ -207,6 +247,40 @@ def decidir_reparto_ingreso(request, ingreso_id):
             messages.success(request, f"'{fuente.nombre}' se queda fuera del reparto.")
 
     return redirect(f"/finanzas/distribucion/?mes={mes}&anio={anio}#paso-aparte")
+
+
+@login_required
+@require_POST
+def elegir_cuenta_nomina(request):
+    """En qué cuenta cobra una persona (o en ninguna de las apuntadas)."""
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
+
+    uid = request.POST.get('usuario_id') or ''
+    miembro = next((m for m in hogar.miembros.select_related('user') if str(m.user_id) == uid), None)
+    if miembro is None:
+        messages.error(request, "Esa persona no es de tu hogar.")
+        return redirect('finanzas:vista_distribucion')
+    nombre = miembro.user.first_name or miembro.user.username
+
+    suyas = FondoFamiliar.objects.filter(
+        hogar=hogar, activo=True, tipo_fondo='comun', propietario=miembro.user)
+    fondo_id = request.POST.get('fondo_id') or ''
+    elegida = get_object_or_404(suyas, id=fondo_id) if fondo_id.isdigit() else None
+
+    # Con save() y no update(): la señal guarda antes la foto de los meses cerrados.
+    for f in FondoFamiliar.objects.filter(hogar=hogar, propietario=miembro.user, recibe_nomina=True):
+        if elegida is None or f.id != elegida.id:
+            f.recibe_nomina = False
+            f.save(update_fields=['recibe_nomina'])
+    if elegida:
+        elegida.recibe_nomina = True
+        elegida.save(update_fields=['recibe_nomina'])
+        messages.success(request, f"{nombre} cobra en «{elegida.nombre}»: ahí se queda lo de sus gastos y se reparte el resto.")
+    else:
+        messages.success(request, f"{nombre} ya no tiene marcada la cuenta donde cobra.")
+    return redirect(reverse('finanzas:vista_distribucion') + '#paso-reparte')
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +424,83 @@ def reordenar_reglas(request):
 # CRUD subsobres
 # ---------------------------------------------------------------------------
 
+def _llega_a(hogar, desde_id, hasta_id, sin_id=None):
+    """¿El dinero que sale de una cuenta puede acabar en la otra?"""
+    pares = {}
+    for ss in SubsobreFondo.objects.filter(
+            fondo__hogar=hogar, activo=True, fondo_destino__isnull=False).exclude(id=sin_id):
+        pares.setdefault(ss.fondo_id, set()).add(ss.fondo_destino_id)
+    vistos, por_ver = set(), [desde_id]
+    while por_ver:
+        actual = por_ver.pop()
+        if actual == hasta_id:
+            return True
+        if actual not in vistos:
+            vistos.add(actual)
+            por_ver.extend(pares.get(actual, ()))
+    return False
+
+
+def _guardar_movimiento(request, hogar, fondo, ss=None):
+    """Crea o cambia un movimiento entre cuentas con lo que trae el formulario."""
+    nombre = request.POST.get('nombre', '').strip()
+    destino_id = request.POST.get('fondo_destino_id') or ''
+    destino = (FondoFamiliar.objects.filter(id=destino_id, hogar=hogar).first()
+               if destino_id.isdigit() else None)
+    solo_mes_raw = request.POST.get('solo_mes', '')
+
+    # Un solo origen del importe: guardar dos deja una cifra de adorno que no
+    # se aplica y que al leer la ficha parece la buena.
+    modo = request.POST.get('modo_importe', '')
+    calculo = modo if modo in dict(SubsobreFondo.CALCULO_CHOICES) else ''
+    bloque = request.POST.get('bloque', '') if modo == 'bloque' else ''
+    if bloque not in dict(SubsobreFondo._meta.get_field('bloque').choices):
+        bloque = ''
+
+    try:
+        importe = Decimal(request.POST.get('importe_manual', '0') or '0')
+        porcentaje = Decimal(request.POST.get('porcentaje', '0') or '0')
+        if not (importe.is_finite() and porcentaje.is_finite()):
+            raise ValueError
+    except (ArithmeticError, ValueError):
+        messages.error(request, "Importe inválido.")
+        return
+
+    if destino and destino.id == fondo.id:
+        messages.error(request, "La cuenta de destino tiene que ser otra.")
+        return
+    if calculo and not destino:
+        messages.error(request, "Elige a qué cuenta va el dinero.")
+        return
+    if calculo == 'porcentaje' and not 0 < porcentaje <= 100:
+        messages.error(request, "El porcentaje tiene que estar entre 0 y 100.")
+        return
+    if calculo and _llega_a(hogar, destino.id, fondo.id, sin_id=ss.id if ss else None):
+        messages.error(request, f"«{destino.nombre}» ya manda dinero a «{fondo.nombre}»: "
+                                "sería dar vueltas al mismo dinero.")
+        return
+
+    if not nombre:
+        nombre = f"A {destino.nombre}"[:100] if destino else 'Reserva'
+    nuevo = ss is None
+    if nuevo:
+        ss = SubsobreFondo(orden=SubsobreFondo.objects.filter(fondo=fondo).count())
+        ss.tipo = 'libre'
+    tipo = request.POST.get('tipo')
+    if tipo in dict(SubsobreFondo.TIPO_CHOICES):
+        ss.tipo = tipo
+    ss.fondo = fondo
+    ss.nombre = nombre
+    ss.calculo = calculo
+    ss.porcentaje = porcentaje if calculo == 'porcentaje' else Decimal('0')
+    ss.bloque = bloque
+    ss.importe_manual = importe if not (bloque or calculo) and importe > 0 else None
+    ss.fondo_destino = destino
+    ss.solo_mes = int(solo_mes_raw) if solo_mes_raw.isdigit() and 1 <= int(solo_mes_raw) <= 12 else None
+    ss.save()
+    messages.success(request, f"Movimiento «{nombre}» {'añadido' if nuevo else 'actualizado'}.")
+
+
 @login_required
 def crear_subsobres(request, fondo_id):
     profile, hogar = _get_hogar_o_redirect(request)
@@ -357,50 +508,22 @@ def crear_subsobres(request, fondo_id):
         return redirect('dashboard')
 
     fondo = get_object_or_404(FondoFamiliar, id=fondo_id, hogar=hogar)
-
     if request.method == 'POST':
-        nombre = request.POST.get('nombre', '').strip()
-        tipo = request.POST.get('tipo', 'libre')
-        fondo_destino_id = request.POST.get('fondo_destino_id') or None
-        solo_mes_raw = request.POST.get('solo_mes', '')
-        solo_mes = int(solo_mes_raw) if solo_mes_raw.isdigit() else None
+        _guardar_movimiento(request, hogar, fondo)
+    return redirect('finanzas:vista_distribucion')
 
-        # Seguir un bloque del presupuesto o teclear una cifra, pero no las dos:
-        # guardar las dos deja un importe de adorno que no se aplica y que al
-        # leer la ficha parece el bueno.
-        bloque = request.POST.get('bloque', '') if request.POST.get('modo_importe') == 'bloque' else ''
-        if bloque not in dict(SubsobreFondo._meta.get_field('bloque').choices):
-            bloque = ''
 
-        try:
-            importe_manual = Decimal(request.POST.get('importe_manual', '0') or '0')
-        except Exception:
-            messages.error(request, "Importe inválido.")
-            return redirect('finanzas:vista_distribucion')
+@login_required
+@require_POST
+def editar_subsobres(request, subsobres_id):
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
 
-        if not nombre:
-            messages.error(request, "El nombre es obligatorio.")
-        else:
-            fondo_destino = FondoFamiliar.objects.filter(
-                id=fondo_destino_id, hogar=hogar
-            ).first() if fondo_destino_id else None
-
-            max_orden = SubsobreFondo.objects.filter(fondo=fondo).count()
-            SubsobreFondo.objects.create(
-                fondo=fondo, nombre=nombre, tipo=tipo, bloque=bloque,
-                importe_manual=None if bloque else (importe_manual if importe_manual > 0 else None),
-                fondo_destino=fondo_destino, orden=max_orden,
-                solo_mes=solo_mes,
-            )
-            if bloque:
-                messages.success(
-                    request,
-                    f"«{nombre}» añadido: sigue al bloque de gastos y se actualiza "
-                    "solo cuando lo cambies.",
-                )
-            else:
-                messages.success(request, f"Distribución interna '{nombre}' añadida.")
-
+    ss = get_object_or_404(SubsobreFondo, id=subsobres_id, fondo__hogar=hogar)
+    origen_id = request.POST.get('fondo_origen_id') or ''
+    fondo = get_object_or_404(FondoFamiliar, id=origen_id, hogar=hogar) if origen_id.isdigit() else ss.fondo
+    _guardar_movimiento(request, hogar, fondo, ss)
     return redirect('finanzas:vista_distribucion')
 
 

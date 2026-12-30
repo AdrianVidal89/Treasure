@@ -50,7 +50,7 @@ CLAVES_DETALLE = (
     'calculos_cubrir', 'reglas_aplicadas', 'ingresos_fuera_reparto',
     'total_fuera_reparto', 'total_fuera_reparto_mes', 'ingresos_a_decidir', 'puntuales', 'aporte_puntuales', 'puntuales_en_aporte',
     'gastos_hogar_total', 'total_gastos_individuales', 'total_gastos_cubiertos',
-    'libre_personal', 'libre_comun',
+    'libre_personal', 'libre_comun', 'orden_cuentas',
 )
 _IMPORTE = re.compile(r'^-?\d+\.\d{2}$')
 _CENT = Decimal('0.01')
@@ -100,6 +100,20 @@ def _detalle_de(flujo):
     return _plano({k: flujo[k] for k in CLAVES_DETALLE if k in flujo})
 
 
+def _sumar_a_su_cuenta(fondos_aportaciones, uid, delta, pasar=lambda v: v):
+    """Lo que alguien cobró de más o de menos, en la cuenta donde cobra."""
+    for fa in fondos_aportaciones or []:
+        if uid is None or fa.get('cobra_uid') != uid:
+            continue
+        for clave in ('total_aportacion_base', 'total_aportacion_neta', 'ingreso_nomina',
+                      'queda', 'libre_fondo'):
+            if fa.get(clave) is not None:
+                fa[clave] = pasar(Decimal(fa[clave]) + delta)
+        for e in fa.get('entradas') or []:
+            if e.get('clase') == 'ingreso':
+                e['importe'] = pasar(Decimal(e['importe']) + delta)
+
+
 def _cuadrar_ingresos(flujo, total):
     """Ajusta lo que ingresó cada uno para que sume el total registrado.
 
@@ -121,6 +135,9 @@ def _cuadrar_ingresos(flujo, total):
         dm['ingreso_base'] += delta
         if 'libre_base' in dm:
             dm['libre_base'] += delta
+        if 'queda_en_cuenta' in dm:
+            dm['queda_en_cuenta'] += delta
+        _sumar_a_su_cuenta(flujo.get('fondos_aportaciones'), dm['miembro'].user.id, delta)
     total = Decimal(total)
     for dm in datos:
         dm['pct_ingreso'] = round(dm['ingreso_base'] / total * 100, 2) if total > 0 else Decimal('0')
@@ -345,6 +362,9 @@ def corregir_ingreso_cerrado(hogar, año, mes):
         dm['libre_base'] = _plano(Decimal(dm['libre_base']) + delta)
         if 'queda_en_cuenta' in dm:
             dm['queda_en_cuenta'] = _plano(Decimal(dm['queda_en_cuenta']) + delta)
+        _sumar_a_su_cuenta(
+            detalle.get('fondos_aportaciones'),
+            ((dm.get('miembro') or {}).get('user') or {}).get('id'), delta, _plano)
         dm['ajustes_mes'] = ajustes_mes
         n_decl = len(ajustes_mes)
         dm['origen_ingreso'] = ('declarado' if n_decl == len(dm['por_fuente'])

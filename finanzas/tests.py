@@ -1231,7 +1231,7 @@ class FondosEnGestionTests(TestCase):
         resp = self.client.get(reverse('finanzas:vista_distribucion'))
         self.assertEqual(resp.status_code, 200)
         # El resultado del fondo sí se ve...
-        self.assertContains(resp, 'Cómo queda cada fondo')
+        self.assertContains(resp, 'El recorrido del dinero, cuenta a cuenta')
         self.assertContains(resp, 'Cuenta Conjunta')
         # ...pero la edición del fondo se ha ido a Gestión.
         self.assertNotContains(resp, 'id="modal-fondo"')

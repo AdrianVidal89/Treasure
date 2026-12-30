@@ -1,0 +1,9 @@
+{% load custom_filters %}<li>
+    <span>{{ g.nombre }} <span class="fondo-gastos-cat">{% if g.categoria %}· {{ g.categoria.nombre }} {% endif %}· {{ g.importe_mensual|euro:2 }}/mes{% if g.responsable %} · solo de {{ g.responsable.first_name|default:g.responsable.username }}{% endif %}</span></span>
+    <form method="post" action="{% url 'finanzas:asignar_gasto_a_fondo' g.id %}">{% csrf_token %}
+        <select name="fondo_id" onchange="if(this.value) this.form.submit()" aria-label="Cuenta que paga {{ g.nombre }}">
+            <option value="">Lo paga…</option>
+            {% for f in cuentas_de_pago %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}
+        </select>
+    </form>
+</li>

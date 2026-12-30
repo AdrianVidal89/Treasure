@@ -109,10 +109,13 @@ urlpatterns = [
     path('fondos/<int:fondo_id>/editar/', views_fondos.editar_fondo, name='editar_fondo'),
     path('fondos/<int:fondo_id>/eliminar/', views_fondos.eliminar_fondo, name='eliminar_fondo'),
     path('fondos/<int:fondo_id>/gastos/', views_fondos.asignar_gastos_fondo, name='asignar_gastos_fondo'),
+    path('fondos/gasto/<int:partida_id>/asignar/', views_fondos.asignar_gasto_a_fondo, name='asignar_gasto_a_fondo'),
     path('fondos/gasto/<int:partida_id>/desasignar/', views_fondos.desasignar_gasto_fondo, name='desasignar_gasto_fondo'),
 
     # Subsobres
     path('distribucion/fondo/<int:fondo_id>/subsobre/crear/', views_distribucion.crear_subsobres, name='crear_subsobres'),
+    path('distribucion/cuenta-nomina/', views_distribucion.elegir_cuenta_nomina, name='elegir_cuenta_nomina'),
+    path('distribucion/subsobre/<int:subsobres_id>/editar/', views_distribucion.editar_subsobres, name='editar_subsobres'),
     path('distribucion/subsobre/<int:subsobres_id>/eliminar/', views_distribucion.eliminar_subsobres, name='eliminar_subsobres'),
 
     # Reglas
