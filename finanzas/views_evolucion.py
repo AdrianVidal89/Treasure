@@ -358,13 +358,15 @@ def vista_evolucion(request):
     ventana = evolucion.Ventana.de_peticion(request.GET.get('año'))
     lectura = evolucion.leer(hogar, ventana)
     meses = evolucion.meses(hogar, lectura)
+    prevision = evolucion.prever(hogar, lectura)
     return render(request, 'finanzas/evolucion/vista.html', {
         'hogar': hogar,
         'profile': profile,
         'ventana': ventana,
         'metricas': lectura['metricas'],
         'saldos_de': evolucion.corto(lectura['saldos_de']) if lectura['saldos_de'] else '',
-        'grafico': evolucion.grafico(lectura),
+        'grafico': evolucion.grafico(lectura, prevision),
+        'prevision': prevision,
         'analisis': lectura['analisis'],
         'meses': meses,
         'por_apuntar': next((m for m in meses if m['en_curso'] and m['sin_datos']), None),
