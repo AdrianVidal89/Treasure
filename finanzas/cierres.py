@@ -329,16 +329,16 @@ def flujo_del_mes(hogar, mes, anio):
     return _aplicar_cierre_a_flujo(flujo, cierre)
 
 
-def flujos_del_anio(hogar, anio):
-    """{mes: flujo} de los doce meses, con la misma regla que `flujo_del_mes`.
+def flujos_del_anio(hogar, anio, meses=range(1, 13), datos=None):
+    """{mes: flujo} de los doce meses (o de los pedidos), con la misma regla que `flujo_del_mes`.
 
     Lee la base de datos una sola vez para todo el año en vez de una por mes:
     es lo que deben usar las pantallas anuales."""
     from .distribucion import DatosReparto, calcular_flujos
 
-    datos = DatosReparto(hogar)
+    datos = datos or DatosReparto(hogar)
     flujos = {}
-    for mes in range(1, 13):
+    for mes in meses:
         flujos[mes] = calcular_flujos(hogar, mes=mes, anio=anio, datos=datos)
         flujos[mes]['mes_cerrado'] = False
     return aplicar_cierres(hogar, anio, flujos)

@@ -57,9 +57,9 @@ class AnioNuevoTests(BaseHogar):
 
     def test_evolucion_tampoco_arranca_a_cero(self):
         r = self.client.get(reverse('finanzas:vista_evolucion'))
-        self.assertEqual(r.context['resumen']['liquidez_actual'], Decimal('12345'))
-        # Pero no se inventa un crecimiento del año: aún no hay con qué medirlo.
-        self.assertIsNone(r.context['resumen']['crecimiento_liquidez_ytd'])
+        self.assertEqual(r.context['metricas']['liquidez']['valor'], Decimal('12345'))
+        # Pero no se inventa un crecimiento: aún no hay con qué medirlo.
+        self.assertIsNone(r.context['metricas']['liquidez']['cambio'])
 
     def test_con_saldo_de_este_anio_manda_el_de_este_anio(self):
         SaldoRealFondo.objects.create(

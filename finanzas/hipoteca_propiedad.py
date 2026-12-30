@@ -108,7 +108,19 @@ def deuda(propiedad, dia=None):
     if not hs:
         return None
     dia = dia or datetime.date.today()
-    return sum((h.saldo_a(dia) for h in hs), CERO).quantize(Decimal('0.01'))
+    return sum((_saldo(h, dia) for h in hs), CERO).quantize(Decimal('0.01'))
+
+
+def _saldo(hipoteca, dia):
+    """Lo pendiente ese día. Si el cuadro empieza en un saldo conocido, los
+    meses de antes salen de la historia estimada: sin ella valían el préstamo
+    entero, y la deuda caía de golpe el día del punto de partida."""
+    if hipoteca.saldo_conocido_fecha and dia < hipoteca.saldo_conocido_fecha:
+        previas = [f for f in cuadro_con_historia(hipoteca)
+                   if f.get('estimada') and f['fecha'] <= dia]
+        if previas:
+            return _d(previas[-1]['pendiente'])
+    return hipoteca.saldo_a(dia)
 
 
 def deuda_fin_de_mes(propiedad, anio, mes):

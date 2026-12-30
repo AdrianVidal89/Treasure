@@ -12,8 +12,8 @@ from .models import (
 from . import hipoteca
 from .distribucion import DatosReparto, _neto_fuente_base, calcular_flujos
 from .views_evolucion import (
-    DatosSaldos, _delta_esperado_mes, _fecha_corte_mes, _liquidez_patrimonio_por_mes,
-    _saldos_liquidez_patrimonio, saldos_del_mes, valor_depositos_hogar,
+    DatosSaldos, _delta_esperado_mes, _fecha_corte_mes, _saldos_liquidez_patrimonio,
+    saldos_del_mes, valor_depositos_hogar,
 )
 
 
@@ -92,7 +92,7 @@ def _datos_financieros(hogar, datos_saldos=None):
     libre = max(Decimal('0'), ingresos_netos - gastos_totales)
 
     # ── Ahorro mensual para la proyección a futuro ──────────────────────────
-    # (a) Estimado / presupuestado: incremento de liquidez previsto por el motor
+    # Estimado / presupuestado: incremento de liquidez previsto por el motor
     #     de distribución para el mes actual (mismo criterio que la Evolución).
     ahorro_mensual_estimado = Decimal('0')
     try:
@@ -101,20 +101,6 @@ def _datos_financieros(hogar, datos_saldos=None):
         ahorro_mensual_estimado = delta_liq_est
     except Exception:
         ahorro_mensual_estimado = libre  # fallback prudente
-
-    # (b) Real: media mensual de la liquidez ahorrada desde el primer mes con
-    #     datos hasta el último (lo ahorrado de enero a hoy entre los meses
-    #     transcurridos), según los saldos reales registrados en Evolución.
-    ahorro_mensual_real = None
-    datos_liq = _liquidez_patrimonio_por_mes(hogar, hoy.year, datos_saldos)
-    meses_con_dato = [m for m in range(1, 13) if datos_liq[m][0] is not None]
-    if len(meses_con_dato) >= 2:
-        primer_mes = meses_con_dato[0]
-        ultimo_mes_liq = meses_con_dato[-1]
-        intervalos = ultimo_mes_liq - primer_mes
-        if intervalos > 0:
-            crecimiento = datos_liq[ultimo_mes_liq][0] - datos_liq[primer_mes][0]
-            ahorro_mensual_real = crecimiento / intervalos
 
     # ── Datos que la app ya sabe y que el simulador debe usar ───────────────
     # De las partidas de gasto salen dos cosas, y conviene no confundirlas:
@@ -164,8 +150,6 @@ def _datos_financieros(hogar, datos_saldos=None):
         'gastos_totales_mensuales': round(float(gastos_totales), 2),
         'libre_mensual': round(float(libre), 2),
         'ahorro_mensual_estimado': round(float(ahorro_mensual_estimado), 2),
-        'ahorro_mensual_real': (round(float(ahorro_mensual_real), 2)
-                                if ahorro_mensual_real is not None else None),
         'alquiler_actual': round(float(alquiler_actual), 2),
         'otras_cuotas': round(float(otras_cuotas), 2),
         'depositos_atados': depositos_atados,
@@ -211,8 +195,6 @@ def _fuentes_de_datos(hogar, sim_data, datos_saldos=None):
     cuenta, así que cuenta como salida. Para "¿cuánto me queda al mes si compro
     esto?" esa es la lectura prudente.
     """
-    from .views_evolucion import _flujos_por_mes, _calcular_resumen, _analizar_ritmo
-
     datos_saldos = datos_saldos or DatosSaldos(hogar)
 
     def fuente(clave, etiqueta, detalle, ingresos, gastos, ahorro,
@@ -242,19 +224,12 @@ def _fuentes_de_datos(hogar, sim_data, datos_saldos=None):
         ),
     }
 
-    # Lo real: el año en curso, y si todavía no da para medias (enero, febrero),
-    # el anterior, que sí tiene meses cerrados.
-    hoy = datetime.date.today()
-    liquidez, año_datos = None, None
-    for año in (hoy.year, hoy.year - 1):
-        flujos = _flujos_por_mes(hogar, año)
-        resumen = _calcular_resumen(hogar, año, flujos, datos_saldos)
-        analisis = _analizar_ritmo(año, resumen['datos_por_mes'], flujos, resumen)
-        if analisis['liquidez']['n_meses']:
-            liquidez, año_datos = analisis['liquidez'], año
-            break
+    # Lo real: los últimos doce meses cerrados, crucen o no de año.
+    from . import evolucion
+    lectura = evolucion.leer(hogar, evolucion.Ventana(), datos_saldos)
+    liquidez = lectura['analisis']['liquidez']
 
-    if liquidez is None:
+    if not liquidez['n_meses']:
         sin_datos = 'Necesitas dos meses seguidos con saldo registrado en Evolución'
         for clave, etiqueta in (('media', 'Media real'), ('mediana', 'Mediana real'),
                                 ('ultimo', 'Último mes cerrado')):
@@ -264,13 +239,13 @@ def _fuentes_de_datos(hogar, sim_data, datos_saldos=None):
     n = liquidez['n_meses']
     plural = 'mes cerrado' if n == 1 else 'meses cerrados'
     fuentes['media'] = fuente(
-        'media', 'Media real', f'Media de {n} {plural} de {año_datos}',
+        'media', 'Media real', f'Media de {n} {plural} del último año',
         liquidez['real']['ingreso']['media'],
         liquidez['real']['gasto']['media'],
         liquidez['real']['ahorro']['media'],
     )
     fuentes['mediana'] = fuente(
-        'mediana', 'Mediana real', f'Tu mes típico, sobre {n} {plural} de {año_datos}',
+        'mediana', 'Mediana real', f'Tu mes típico, sobre {n} {plural} del último año',
         liquidez['real']['ingreso']['mediana'],
         liquidez['real']['gasto']['mediana'],
         liquidez['real']['ahorro']['mediana'],
@@ -278,7 +253,7 @@ def _fuentes_de_datos(hogar, sim_data, datos_saldos=None):
     ultimo = liquidez['meses'][-1]
     fuentes['ultimo'] = fuente(
         'ultimo', 'Último mes cerrado',
-        f"Lo que pasó en {MESES_NOMBRES_SIM[ultimo['mes']]} de {año_datos}",
+        f"Lo que pasó en {MESES_NOMBRES_SIM[ultimo['mes']]} de {ultimo['año']}",
         ultimo['ingreso'], ultimo['gasto'], ultimo['ahorro'],
     )
     return fuentes

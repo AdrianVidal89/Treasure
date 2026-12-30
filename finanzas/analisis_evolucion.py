@@ -1,4 +1,4 @@
-"""Ritmo real del año y proyecciones a largo plazo.
+"""Ritmo real y proyecciones a largo plazo.
 
 Evolución ya registra dos cosas REALES mes a mes:
 
@@ -25,12 +25,9 @@ Dos lecturas del ahorro, las mismas que ya usa el resto de la pantalla:
   · PATRIMONIO: todo lo que no se gasta, esté en cuenta o invertido. Ahí el
     presupuesto con el que se compara son solo los gastos.
 
-Dos meses no entran nunca en las estadísticas:
-
-  · el mes en curso, porque está a medias (ni ha entrado todo el ingreso ni ha
-    terminado el gasto) y ensuciaría la media y la mediana;
-  · enero, porque lo ahorrado necesita el saldo del mes anterior y diciembre
-    pertenece a otro año.
+El mes en curso no entra nunca en las estadísticas: está a medias (ni ha
+entrado todo el ingreso ni ha terminado el gasto) y ensuciaría la media y la
+mediana.
 
 Todo lo que sale de aquí son `float` (o `None`): es material de pantalla, se
 serializa a JSON para el navegador.
@@ -141,26 +138,25 @@ def _aviso_desvio(concepto, real_mediana, presupuestado):
     if concepto == 'gasto':
         if desvio > 0:
             return {'tono': 'aviso', 'texto': (
-                f'Gastas {_euros(importe)} al mes más de lo presupuestado '
+                f'En un mes típico gastas {_euros(importe)} más de lo presupuestado '
                 f'({_euros(real_mediana)} reales frente a {_euros(presupuestado)}). '
                 f'Sube el presupuesto ese importe o recorta ahí.')}
         return {'tono': 'ok', 'texto': (
-            f'Gastas {_euros(importe)} al mes menos de lo presupuestado. '
+            f'En un mes típico gastas {_euros(importe)} menos de lo presupuestado. '
             f'Puedes ajustar el presupuesto a {_euros(real_mediana)} y subir el objetivo de ahorro.')}
 
     if desvio > 0:
         return {'tono': 'ok', 'texto': (
-            f'Ingresas {_euros(importe)} al mes por encima de lo presupuestado. '
+            f'En un mes típico ingresas {_euros(importe)} por encima de lo presupuestado. '
             f'Actualiza tus fuentes de ingreso si ha venido para quedarse.')}
     return {'tono': 'aviso', 'texto': (
-        f'Ingresas {_euros(importe)} al mes por debajo de lo presupuestado: '
+        f'En un mes típico ingresas {_euros(importe)} por debajo de lo presupuestado: '
         f'el presupuesto está contando con dinero que no llega.')}
 
 
 def _euros(valor):
-    """Mismo formato que el resto de la pantalla: el símbolo delante y el punto
-    como separador de miles."""
-    return '€' + f'{round(float(valor)):,.0f}'.replace(',', '.')
+    from .templatetags.custom_filters import euro
+    return euro(valor, 0)
 
 
 def _analisis_metrica(valores_por_mes, flujos_por_mes, meses, base_actual,
@@ -235,29 +231,27 @@ def _analisis_metrica(valores_por_mes, flujos_por_mes, meses, base_actual,
     }
 
 
-def analizar(datos_por_mes, flujos_por_mes, año, base_liquidez, base_patrimonio,
-             hoy=None):
-    """Ritmo real y proyecciones del año, en sus dos lecturas.
+def analizar_ventana(datos_por_t, flujos_por_t, ts, base_liquidez, base_patrimonio,
+                     excluir=(), hoy=None):
+    """Ritmo real y proyecciones, en sus dos lecturas.
 
-    `datos_por_mes`: {mes: (liquidez|None, patrimonio|None)} con los saldos
-    reales registrados (los mismos que alimentan la tabla y el gráfico).
-    `flujos_por_mes`: el motor de distribución del año, ya con los meses
-    cerrados aplicados.
-    `base_liquidez` / `base_patrimonio`: el punto de partida de la proyección,
-    que es la foto de hoy (último mes con datos)."""
-    meses = [m for m in range(1, 13) if mes_cerrado(año, m, hoy)]
+    Los meses van numerados seguidos (`evolucion.py`), así que enero también
+    cuenta: su mes anterior es diciembre.
 
-    liquidez_por_mes = {m: v[0] for m, v in datos_por_mes.items()}
-    patrimonio_por_mes = {m: v[1] for m, v in datos_por_mes.items()}
+    `datos_por_t`: {t: (liquidez|None, patrimonio|None)} con los saldos reales.
+    `flujos_por_t`: el motor de distribución, con los cierres aplicados.
+    `base_*`: el punto de partida de la proyección, que es lo que hay hoy.
 
-    return {
-        'año': año,
-        'horizontes': list(HORIZONTES),
-        'meses_completos': meses,
-        'liquidez': _analisis_metrica(
-            liquidez_por_mes, flujos_por_mes, meses, base_liquidez,
-            gasto_incluye_inversion=True),
-        'patrimonio': _analisis_metrica(
-            patrimonio_por_mes, flujos_por_mes, meses, base_patrimonio,
-            gasto_incluye_inversion=False),
-    }
+    `excluir`: meses que no son un mes típico y falsearían el ritmo. La entrada
+    de una casa sale de la cuenta, pero no es gasto de ese mes."""
+    meses = [t for t in ts if t not in excluir and mes_cerrado(t // 12, t % 12 + 1, hoy)]
+    salida = {'horizontes': list(HORIZONTES)}
+    for i, (clave, base, con_inversion) in enumerate((
+            ('liquidez', base_liquidez, True), ('patrimonio', base_patrimonio, False))):
+        a = _analisis_metrica({t: v[i] for t, v in datos_por_t.items()}, flujos_por_t,
+                              meses, base, gasto_incluye_inversion=con_inversion)
+        for fila in a['meses']:
+            t = fila['mes']
+            fila['año'], fila['mes'] = t // 12, t % 12 + 1
+        salida[clave] = a
+    return salida
