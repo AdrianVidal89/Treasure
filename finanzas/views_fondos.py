@@ -41,6 +41,30 @@ def _propietario_de_post(request, hogar):
     )
 
 
+def _gastos_con_cuenta(hogar, fondos):
+    """Los gastos del presupuesto con la cuenta que paga cada uno, con el mismo
+    criterio que el motor de distribución: `paga_id` es esa cuenta (o None) y
+    `automatico` dice que va ahí por ser de su dueño, no porque se asignara."""
+    nomina = {}
+    for f in fondos:
+        if f.recibe_nomina and f.propietario_id and f.tipo_fondo == 'comun':
+            nomina.setdefault(f.propietario_id, f.id)
+    activos = {f.id for f in fondos}
+    gastos = list(
+        PartidaGasto.objects.filter(hogar=hogar, activo=True)
+        .exclude(periodicidad='puntual')
+        .select_related('categoria', 'fondo_asignado', 'responsable')
+        .order_by('categoria__nombre', 'nombre')
+    )
+    for g in gastos:
+        g.paga_id = g.fondo_asignado_id if g.fondo_asignado_id in activos else None
+        g.automatico = False
+        if not g.paga_id and g.responsable_id in nomina:
+            g.paga_id = nomina[g.responsable_id]
+            g.automatico = True
+    return gastos
+
+
 @login_required
 def listar_fondos(request):
     profile, hogar = _get_hogar_o_redirect(request)
@@ -53,17 +77,13 @@ def listar_fondos(request):
         .order_by('orden', 'nombre')
     )
 
-    # Gastos del hogar (los individuales los paga su responsable, no un fondo).
-    gastos_hogar = list(
-        PartidaGasto.objects.filter(hogar=hogar, activo=True, responsable__isnull=True)
-        .exclude(periodicidad='puntual')
-        .select_related('categoria', 'fondo_asignado')
-        .order_by('categoria__nombre', 'nombre')
-    )
+    # Todos los gastos y la cuenta que los paga. Los personales los paga la
+    # cuenta en la que cobra su dueño, salvo que se hayan asignado a otra.
+    gastos = _gastos_con_cuenta(hogar, fondos)
     gastos_por_fondo = {}
-    for g in gastos_hogar:
-        if g.fondo_asignado_id:
-            gastos_por_fondo.setdefault(g.fondo_asignado_id, []).append(g)
+    for g in gastos:
+        if g.paga_id:
+            gastos_por_fondo.setdefault(g.paga_id, []).append(g)
 
     # Lo que tiene cada fondo: el último saldo apuntado en Evolución (o el
     # valor automático de su depósito). Es la pregunta de esta pantalla:
@@ -91,7 +111,14 @@ def listar_fondos(request):
             'total_gastos': sum((g.importe_mensual for g in cubiertos), Decimal('0')),
         })
 
-    sin_asignar = [g for g in gastos_hogar if not g.fondo_asignado_id]
+    # Primero donde cobra cada uno, luego las cuentas que pagan gastos y al
+    # final las que solo guardan dinero. Dentro de cada grupo, el orden de siempre.
+    fondos_data.sort(key=lambda x: (not x['fondo'].recibe_nomina, not x['gastos']))
+
+    sin_asignar = [g for g in gastos if not g.paga_id and not g.responsable_id]
+    # Los personales de quien no tiene marcada la cuenta donde cobra: salen de
+    # su dinero, así que no son un agujero, pero conviene saber de qué cuenta.
+    personales_sin_cuenta = [g for g in gastos if not g.paga_id and g.responsable_id]
 
     # Depósitos: capital con valor automático. No son fondos, pero forman parte
     # del ecosistema y se vinculan a uno para recibir reparto.
@@ -109,7 +136,9 @@ def listar_fondos(request):
     return render(request, 'finanzas/fondos/listar.html', {
         'hogar': hogar,
         'fondos_data': fondos_data,
-        'gastos_hogar': gastos_hogar,
+        'gastos': gastos,
+        'personales_sin_cuenta': personales_sin_cuenta,
+        'cuentas_de_pago': [f for f in fondos if f.tipo_fondo == 'comun'],
         'gastos_sin_asignar': sin_asignar,
         'total_sin_asignar': sum((g.importe_mensual for g in sin_asignar), Decimal('0')),
         'miembros': hogar.miembros.select_related('user').all(),
@@ -173,7 +202,11 @@ def editar_fondo(request, fondo_id):
             fondo.tipo_fondo = tipo_fondo
             fondo.color = color
             fondo.cuenta_asociada = cuenta
+            anterior = fondo.propietario_id
             fondo.propietario = _propietario_de_post(request, hogar)
+            if tipo_fondo != 'comun' or fondo.propietario_id != anterior:
+                # Deja de ser la cuenta donde cobraba quien la tenía.
+                fondo.recibe_nomina = False
             fondo.save()
             messages.success(request, f"Fondo '{nombre}' actualizado.")
 
@@ -194,6 +227,31 @@ def eliminar_fondo(request, fondo_id):
     return redirect('finanzas:listar_fondos')
 
 
+def _congelar_cerrados(hogar):
+    """`update()` no dispara las señales que guardan la foto de los meses
+    cerrados antes de un cambio: se hace aquí a mano."""
+    from .signals import _congelar_antes_de_cambiar
+    _congelar_antes_de_cambiar(hogar)
+
+
+@login_required
+@require_POST
+def asignar_gasto_a_fondo(request, partida_id):
+    """Un gasto suelto a su cuenta, desde la lista de los que faltan."""
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
+
+    partida = get_object_or_404(PartidaGasto, id=partida_id, hogar=hogar)
+    fondo_id = request.POST.get('fondo_id') or ''
+    if fondo_id.isdigit():
+        fondo = get_object_or_404(FondoFamiliar, id=fondo_id, hogar=hogar, activo=True)
+        partida.fondo_asignado = fondo
+        partida.save(update_fields=['fondo_asignado'])
+        messages.success(request, f"'{partida.nombre}' lo paga ahora '{fondo.nombre}'.")
+    return redirect('finanzas:listar_fondos')
+
+
 @login_required
 def asignar_gastos_fondo(request, fondo_id):
     """Qué gastos del hogar cubre este fondo. La lista que llega es la
@@ -209,13 +267,14 @@ def asignar_gastos_fondo(request, fondo_id):
             int(x) for x in request.POST.getlist('partida_ids') if x.isdigit()
         ]
 
+        _congelar_cerrados(hogar)
         PartidaGasto.objects.filter(
-            hogar=hogar, fondo_asignado=fondo, activo=True, responsable__isnull=True
-        ).exclude(id__in=ids_seleccionados).update(fondo_asignado=None)
+            hogar=hogar, fondo_asignado=fondo, activo=True
+        ).exclude(periodicidad='puntual').exclude(id__in=ids_seleccionados).update(fondo_asignado=None)
 
         if ids_seleccionados:
             PartidaGasto.objects.filter(
-                id__in=ids_seleccionados, hogar=hogar, activo=True, responsable__isnull=True
+                id__in=ids_seleccionados, hogar=hogar, activo=True
             ).update(fondo_asignado=fondo)
 
         messages.success(request, f"Gastos que cubre '{fondo.nombre}' actualizados.")

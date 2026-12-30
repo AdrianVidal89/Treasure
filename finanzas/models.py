@@ -1387,6 +1387,11 @@ class FondoFamiliar(models.Model):
         help_text="Titular del fondo. Determina quién declara sus rendimientos en el "
                    "Informe Hacienda. Vacío = compartido del hogar.",
     )
+    # La cuenta en la que cobra su titular. Con esto el reparto sabe dónde
+    # empieza el dinero de cada uno: ahí se queda lo que cubre los gastos de
+    # esa cuenta y las reglas mueven el resto. Una por persona.
+    recibe_nomina = models.BooleanField(default=False,
+        help_text="El titular cobra en esta cuenta: sus reglas de reparto salen de aquí.")
     orden = models.IntegerField(default=0)
     activo = models.BooleanField(default=True)
 
@@ -1536,6 +1541,16 @@ class SubsobreFondo(models.Model):
         help_text='Si se indica, el importe es lo que suma ese bloque del presupuesto, '
                   'y se actualiza solo al añadir o cambiar gastos.',
     )
+    # Importes que no se teclean, sino que salen de cómo va el mes.
+    CALCULO_CHOICES = [
+        ('resto', 'Todo lo que sobre en la cuenta'),
+        ('porcentaje', 'Un porcentaje de lo que sobre'),
+        ('cubrir', 'Lo que necesita la cuenta de destino'),
+    ]
+    calculo = models.CharField(max_length=12, blank=True, default='', choices=CALCULO_CHOICES,
+        help_text='Si se indica, el importe lo calcula el reparto de cada mes.')
+    porcentaje = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0'),
+        help_text='Solo con «Un porcentaje de lo que sobre».')
     fondo_destino = models.ForeignKey('FondoFamiliar', on_delete=models.SET_NULL,
         null=True, blank=True, related_name='subsobres_entrantes',
         help_text="Si se indica, el importe de este sobre se transfiere a otro fondo.")
@@ -1561,7 +1576,12 @@ class SubsobreFondo(models.Model):
         punto: ni miraba las partidas vinculadas, aunque el propio campo promete
         que lo hace. Es lo que dejaba el «Aporte Gastos Anuales» clavado en la
         cifra del día que se creó mientras el bloque de anuales seguía subiendo.
+
+        Los que dependen de cómo va el mes («todo lo que sobre») valen aquí
+        cero: su importe solo lo sabe `calcular_flujos`.
         """
+        if self.calculo:
+            return Decimal('0')
         if self.bloque:
             if limites_bloque is None:
                 from . import presupuesto

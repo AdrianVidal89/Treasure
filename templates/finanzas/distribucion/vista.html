@@ -62,7 +62,7 @@
 <nav class="pasos-guia" aria-label="Pasos del reparto">
     <a href="#paso-entra"><span class="pg-num">1</span><span class="pg-txt">Lo que entra</span></a>
     <a href="#paso-reparte"><span class="pg-num">2</span><span class="pg-txt">Cómo se reparte</span></a>
-    <a href="#paso-fondos"><span class="pg-num">3</span><span class="pg-txt">Cada fondo</span></a>
+    <a href="#paso-fondos"><span class="pg-num">3</span><span class="pg-txt">Cada cuenta</span></a>
     <a href="#paso-transferencias"><span class="pg-num">4</span><span class="pg-txt">Qué transfiere cada uno</span></a>
 </nav>
 
@@ -221,6 +221,37 @@
         {% if not solo_lectura %}<button onclick="abrirModalRegla()" class="btn btn-primary btn-mini">＋ Nueva regla</button>{% endif %}
     </div>
 
+    <!-- Lo primero de todo: dónde cobra cada uno y lo que se queda allí para
+         los gastos de esa cuenta. Las reglas reparten lo que sobra. -->
+    <div class="cobra-lista">
+    {% for c in donde_cobra %}{% with dm=c.dm %}
+    <div class="cobra-fila" style="--uc: {{ dm.miembro.user.id|color_usuario }};">
+        <div class="cobra-quien">
+            <span class="persona-dot"></span>
+            <strong>{{ dm.miembro.user.first_name|default:dm.miembro.user.username }}</strong> cobra en
+            {% if solo_lectura %}
+            <span>{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}su cuenta{% endif %}</span>
+            {% elif c.opciones %}
+            <form method="post" action="{% url 'finanzas:elegir_cuenta_nomina' %}">
+                {% csrf_token %}<input type="hidden" name="usuario_id" value="{{ dm.miembro.user.id }}">
+                <select name="fondo_id" class="sel-sm" onchange="this.form.submit()" aria-label="Cuenta en la que cobra {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}">
+                    <option value="">— elige la cuenta —</option>
+                    {% for f in c.opciones %}<option value="{{ f.id }}"{% if f.id == c.elegida %} selected{% endif %}>{{ f.nombre }}</option>{% endfor %}
+                </select>
+            </form>
+            {% else %}
+            <span class="cobra-nota">ninguna cuenta suya: ponle una como propietario en <a href="{% url 'finanzas:listar_fondos' %}">Fondos</a>.</span>
+            {% endif %}
+        </div>
+        <div class="cobra-cuentas">
+            <span>Cobra <b class="numero">{{ dm.ingreso_base|euro:2 }}</b></span>
+            <span>{% if dm.cuenta %}Primero se quedan ahí{% else %}Primero aparta{% endif %} <b class="numero cobra-gasto">{{ dm.gastos_en_cuenta|euro:2 }}</b> {% if dm.cuenta %}para los gastos de esa cuenta{% else %}para sus gastos{% endif %}</span>
+            <span>Reparte <b class="numero">{{ dm.ingreso_base|menos:dm.gastos_en_cuenta|euro:2 }}</b></span>
+        </div>
+    </div>
+    {% endwith %}{% endfor %}
+    </div>
+
     {% if solo_lectura %}
     <p class="reglas-orden-hint">Las reglas tal y como se aplicaron en {{ d.mes_nombre|lower }}. Para cambiarlas, ve a {{ mes_hoy_nombre|lower }}.</p>
     {% elif reglas %}
@@ -234,7 +265,7 @@
         <div class="regla-pill-info">
             <div class="regla-pill-nombre">{{ regla.nombre }}</div>
             <div class="regla-pill-sub">
-                {% if regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% else %}Hogar{% endif %}
+                {% if regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% if regla.cuenta_origen %}, desde {{ regla.cuenta_origen }}{% endif %}{% else %}Hogar{% endif %}
                 · {% if regla.tipo_regla == 'porcentaje' %}{{ regla.porcentaje }}% del libre{% elif regla.tipo_regla == 'cubrir_fondo' %}{% if regla.usuario %}su parte de lo que necesita el fondo{% else %}lo que necesita el fondo{% endif %}, según ingresos del mes{% elif regla.tipo_regla == 'resto' %}todo lo que quede libre{% else %}€{{ regla.importe_fijo }}/mes{% endif %}
                 {% if regla.fondo %} → {{ regla.fondo.nombre }}{% else %} → sin fondo{% endif %}
                 {% if regla.solo_mes %} · solo {{ regla.get_solo_mes_display|lower }}{% endif %}
@@ -333,8 +364,8 @@
     <div class="paso-sub-bloque">
         <div class="paso-head">
             <div>
-                <span class="paso-subtitulo">Movimientos entre fondos</span>
-                <p class="paso-sub">Dinero que, una vez en un fondo, pasa a otro o se reserva dentro de él.</p>
+                <span class="paso-subtitulo">Y de una cuenta a otra</span>
+                <p class="paso-sub">Cuando el dinero ya ha llegado a una cuenta: qué parte sigue hacia otra. Puede ser todo lo que sobre, un porcentaje o lo justo para los gastos de la otra.</p>
             </div>
             {% if fondos and not solo_lectura %}
             <button onclick="abrirModalSubsobre()" class="btn btn-secondary btn-mini">＋ Nuevo movimiento</button>
@@ -351,13 +382,34 @@
                     {% comment %}Decir de dónde sale la cifra es lo que evita mirarla
                        dos veces: una que se actualiza sola y una tecleada se leen
                        igual y no son lo mismo.{% endcomment %}
-                    {% if ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.bloque_display }}</span>
-                    {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Para que siga a un bloque, bórralo y créalo de nuevo eligiendo el bloque.">fijo</span>{% endif %}
+                    {% if ss.calculo %}<span class="cascada-auto">{% if ss.calculo == 'resto' %}todo lo que sobra{% elif ss.calculo == 'porcentaje' %}{{ ss.porcentaje|floatformat:"-2" }} % de lo que sobra{% else %}lo que necesita{% endif %}</span>
+                    {% elif ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.bloque_display }}</span>
+                    {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Edítalo si quieres que siga a un bloque.">fijo</span>{% endif %}
                     <span class="cascada-importe">{{ ss.importe|euro:2 }}</span>
-                    {% if not solo_lectura %}<form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>{% endif %}
+                    {% if not solo_lectura %}<button type="button" class="r-btn" title="Editar" onclick="editarMovimiento(this)"
+                        data-id="{{ ss.id }}" data-nombre="{{ ss.nombre }}" data-origen="{{ fa.fondo.id }}" data-destino="{{ ss.fondo_destino.id|default:'' }}"
+                        data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
+                        data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+                    <form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>{% endif %}
                 </div>
             </div>
             {% endfor %}
+        {% endfor %}
+        {% for ss in movimientos_parados %}
+        <div class="cascada-row regla-fuera">
+            <div class="cascada-info">
+                <span class="cascada-nombre">{{ ss.nombre }}</span>
+                <span class="cascada-ruta">{{ ss.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva dentro del fondo{% endif %} · {% if ss.solo_mes and ss.solo_mes != d.mes %}solo {{ ss.get_solo_mes_display|lower }}{% else %}este mes no mueve nada{% endif %}</span>
+            </div>
+            <div class="cascada-acciones">
+                {% if ss.calculo %}<span class="cascada-auto">{{ ss.get_calculo_display|lower }}</span>{% endif %}
+                <button type="button" class="r-btn" title="Editar" onclick="editarMovimiento(this)"
+                    data-id="{{ ss.id }}" data-nombre="{{ ss.nombre }}" data-origen="{{ ss.fondo_id }}" data-destino="{{ ss.fondo_destino_id|default:'' }}"
+                    data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
+                    data-importe="{{ ss.importe_manual|default:0|unlocalize }}" data-porcentaje="{{ ss.porcentaje|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+                <form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
+            </div>
+        </div>
         {% endfor %}
     </div>
 </section>
@@ -369,8 +421,8 @@
     <div class="paso-head">
         <div>
             <span class="paso-num">3</span>
-            <span class="paso-titulo">Cómo queda cada fondo</span>
-            <p class="paso-sub">Resultado de aplicar las reglas a {{ d.mes_nombre }}. Para cambiar un fondo o los gastos que cubre, ve a <a href="{% url 'finanzas:listar_fondos' %}">Gestión → Fondos</a>.</p>
+            <span class="paso-titulo">El recorrido del dinero, cuenta a cuenta</span>
+            <p class="paso-sub">En el orden en que pasa: de dónde le llega a cada cuenta, qué paga, a dónde manda y qué le queda en {{ d.mes_nombre|lower }}. Para cambiar qué gastos paga cada una, ve a <a href="{% url 'finanzas:listar_fondos' %}">Gestión → Fondos</a>.</p>
         </div>
     </div>
     <div class="fondos-estado">
@@ -378,15 +430,29 @@
     <div class="fondo-estado" style="--fc: {{ fa.fondo.color }};">
         <div class="fondo-estado-head">
             <span class="fondo-estado-nombre">{{ fa.fondo.nombre }}</span>
-            <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'comun' %}Común{% elif fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>
+            {% if fa.cobra %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fa.cobra }}</span>{% else %}<span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'comun' %}Común{% elif fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>{% endif %}
         </div>
         <div class="fondo-estado-filas">
-            <div class="fe-fila"><span>Entra</span><span class="fe-val" style="color:{{ fa.fondo.color }};">+{{ fa.total_aportacion_base|euro:2 }}</span></div>
+            <div class="fe-fila fe-grupo"><span>Entra</span><span class="fe-val" style="color:var(--success);">+{{ fa.total_aportacion_base|euro:2 }}</span></div>
+            {% for e in fa.entradas %}
+            <div class="fe-fila fe-detalle"><span>{% if e.clase == 'ingreso' %}Lo que cobra {{ e.origen }}{% else %}de {{ e.origen }}{% endif %}</span><span class="fe-val">{{ e.importe|euro:2 }}</span></div>
+            {% endfor %}
             {% if fa.gastos_cubiertos > 0 %}
-            <div class="fe-fila"><span>Paga gastos</span><span class="fe-val" style="color:var(--danger);">−{{ fa.gastos_cubiertos|euro:2 }}</span></div>
+            <div class="fe-fila fe-grupo"><span>Paga gastos</span><span class="fe-val" style="color:var(--danger);">−{{ fa.gastos_cubiertos|euro:2 }}</span></div>
+            {% if fa.gastos_asignados %}
+            <details class="fondo-estado-gastos">
+                <summary>{{ fa.gastos_asignados|length }} gasto{{ fa.gastos_asignados|pluralize:"s" }} que paga</summary>
+                {% for g in fa.gastos_asignados %}
+                <div class="fe-gasto"><span>{{ g.nombre }}</span><span>{{ g.importe_mensual|euro:2 }}</span></div>
+                {% endfor %}
+            </details>
+            {% endif %}
             {% endif %}
             {% if fa.total_cascada_saliente > 0 %}
-            <div class="fe-fila"><span>Sale a otros fondos</span><span class="fe-val" style="color:var(--warning);">−{{ fa.total_cascada_saliente|euro:2 }}</span></div>
+            <div class="fe-fila fe-grupo"><span>Sale a otras cuentas</span><span class="fe-val" style="color:var(--warning);">−{{ fa.total_cascada_saliente|euro:2 }}</span></div>
+            {% for x in fa.salidas %}
+            <div class="fe-fila fe-detalle"><span>→ {{ x.destino }}</span><span class="fe-val">{{ x.importe|euro:2 }}</span></div>
+            {% endfor %}
             {% endif %}
             {% if fa.fondo.tipo_fondo == 'comun' and fa.libre_fondo is not None %}
             <div class="fe-fila fe-total"><span>Queda</span><span class="fe-val" style="color:{% if fa.libre_fondo >= 0 %}var(--success){% else %}var(--danger){% endif %};">{% if fa.libre_fondo >= 0 %}+{% endif %}{{ fa.libre_fondo|euro:2 }}</span></div>
@@ -413,14 +479,6 @@
         {% elif pv %}
         <p class="fe-saldo-nota">Apunta su saldo en <a href="{% url 'finanzas:vista_evolucion' %}">Evolución</a> para ver cómo queda.</p>
         {% endif %}{% endwith %}
-        {% if fa.gastos_asignados %}
-        <details class="fondo-estado-gastos">
-            <summary>{{ fa.gastos_asignados|length }} gasto{{ fa.gastos_asignados|pluralize:"s" }} que paga</summary>
-            {% for g in fa.gastos_asignados %}
-            <div class="fe-gasto"><span>{{ g.nombre }}</span><span>{{ g.importe_mensual|euro:2 }}</span></div>
-            {% endfor %}
-        </details>
-        {% endif %}
     </div>
     {% endif %}{% empty %}
     <p class="empty-msg">Sin fondos definidos. Créalos en <a href="{% url 'finanzas:listar_fondos' %}">Gestión → Fondos</a>.</p>
@@ -429,7 +487,7 @@
 
     {% if fondos_quietos %}
     <details class="fondos-quietos">
-        <summary>{{ fondos_quietos|length }} fondo{{ fondos_quietos|pluralize:"s" }} sin movimiento en {{ d.mes_nombre }}</summary>
+        <summary>{{ fondos_quietos|length }} cuenta{{ fondos_quietos|pluralize:"s" }} sin movimiento en {{ d.mes_nombre }}</summary>
         <div class="fondos-quietos-lista">
             {% for f in fondos_quietos %}<span class="fondo-quieto" style="--fc: {{ f.color }};">{{ f.nombre }}</span>{% endfor %}
         </div>
@@ -464,8 +522,8 @@
         </div>
 
         {% if dm.ingreso_base > 0 %}
-        <div class="persona-bar" title="Gastos solo suyos · transferencias · le queda">
-            {% with g=dm.gastos_individuales|pct_de:dm.ingreso_base a=dm.aportaciones_total|pct_de:dm.ingreso_base l=dm.libre_base|pct_de:dm.ingreso_base %}
+        <div class="persona-bar" title="Gastos de su cuenta · transferencias · le queda">
+            {% with g=dm.gastos_en_cuenta|pct_de:dm.ingreso_base a=dm.aportaciones_total|pct_de:dm.ingreso_base l=dm.libre_base|pct_de:dm.ingreso_base %}
             {% if g > 0 %}<span class="pbar-seg" style="width:{{ g|unlocalize }}%; background:var(--danger);"></span>{% endif %}
             {% if a > 0 %}<span class="pbar-seg" style="width:{{ a|unlocalize }}%; background:var(--uc);"></span>{% endif %}
             {% if l > 0 %}<span class="pbar-seg" style="width:{{ l|unlocalize }}%; background:var(--success);"></span>{% endif %}
@@ -490,10 +548,11 @@
 
         <div class="persona-rows">
             <div class="resumen-row"><span class="rl">Ingreso de {{ d.mes_nombre|lower }}</span><span style="color:var(--success);">+{{ dm.ingreso_base|euro:2 }}</span></div>
-            {% if dm.gastos_individuales > 0 %}<div class="resumen-row"><span class="rl">Gastos solo suyos</span><span style="color:var(--danger);">−{{ dm.gastos_individuales|euro:2 }}</span></div>{% endif %}
+            {% if dm.recibido %}<div class="resumen-row"><span class="rl">Le llega de otros</span><span style="color:var(--success);">+{{ dm.recibido|euro:2 }}</span></div>{% endif %}
+            {% if dm.gastos_en_cuenta > 0 %}<div class="resumen-row"><span class="rl">{% if dm.cuenta %}Gastos que paga {{ dm.cuenta.nombre }}{% else %}Gastos solo suyos{% endif %}</span><span style="color:var(--danger);">−{{ dm.gastos_en_cuenta|euro:2 }}</span></div>{% endif %}
             <div class="resumen-row"><span class="rl">Transferencias</span><span style="color:var(--uc);">−{{ dm.aportaciones_total|euro:2 }}</span></div>
             {% if dm.ingreso_fuera %}<div class="resumen-row"><span class="rl">No se reparte ({% for fr in dm.fuera_reparto %}{{ fr.fuente }}{% if not forloop.last %}, {% endif %}{% endfor %})</span><span style="color:var(--success);">+{{ dm.ingreso_fuera|euro:2 }}</span></div>{% endif %}
-            <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span>{% if dm.ingreso_fuera %}<span style="color:{% if dm.queda_en_cuenta >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.queda_en_cuenta|euro:2 }}</span>{% else %}<span style="color:{% if dm.libre_base >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.libre_base|euro:2 }}</span>{% endif %}</div>
+            <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span><span style="color:{% if dm.queda_en_cuenta >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.queda_en_cuenta|euro:2 }}</span></div>
         </div>
     </div>
     {% endfor %}
@@ -501,8 +560,8 @@
 
     {% if d.transferencias_cascada %}
     <div class="paso-sub-bloque">
-        <span class="paso-subtitulo">Entre fondos</span>
-        <p class="paso-sub">Una vez llegue el dinero, desde las cuentas de los fondos:</p>
+        <span class="paso-subtitulo">Entre cuentas</span>
+        <p class="paso-sub">Una vez llegue el dinero, y en este orden:</p>
         <div class="transfer-lista" style="margin-top:10px;">
         {% for tc in d.transferencias_cascada %}
         <div class="transfer-card" style="border-left-color: {{ tc.color }};">
@@ -605,46 +664,48 @@
 <!-- ===== MODAL SUBSOBRE ===== -->
 <div id="modal-subsobre" class="modal-overlay">
     <div class="modal-box glass-panel">
-        <h2>Movimiento entre fondos</h2>
-        <p style="font-size:0.8rem; color:var(--muted); margin-bottom:14px;">Dinero que, una vez en un fondo, pasa a otro o se reserva dentro de él.</p>
+        <h2 id="ss-titulo">De una cuenta a otra</h2>
         <form method="post" id="form-subsobre" action="" onsubmit="return prepararSubsobre();">
             {% csrf_token %}
             <div class="fg">
-                <label>Fondo de origen</label>
-                <select id="ss-fondo-origen" required>
-                    <option value="">— Elige el fondo del que sale —</option>
-                    {% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}
+                <label for="ss-fondo-origen">Sale de</label>
+                <select id="ss-fondo-origen" name="fondo_origen_id" required>
+                    <option value="">— Elige la cuenta —</option>
+                    {% for f in fondos %}<option value="{{ f.id }}"{% if f.recibe_nomina %} disabled{% endif %}>{{ f.nombre }}{% if f.recibe_nomina %} (usa «Nueva regla»){% endif %}</option>{% endfor %}
                 </select>
             </div>
-            <div class="fg"><label>Nombre</label><input type="text" name="nombre" required></div>
-            <div class="fg"><label>Tipo</label><select name="tipo"><option value="libre">Libre</option><option value="gasto_fijo">Gasto fijo</option><option value="gasto_variable">Gasto variable</option><option value="discrecional">Discrecional</option></select></div>
-            {% comment %}
-            Un importe tecleado deja de cuadrar en cuanto se toca el presupuesto.
-            Lo que se aparta cada mes para los gastos anuales ES la provisión de
-            ese bloque, así que se puede decir eso y olvidarse.
-            {% endcomment %}
+            <div class="fg"><label for="ss-destino">Va a</label><select name="fondo_destino_id" id="ss-destino"><option value="">— Se queda reservado en la misma cuenta —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
             <div class="fg">
-                <label>¿De dónde sale el importe?</label>
+                <label for="ss-modo">¿Cuánto?</label>
                 <select name="modo_importe" id="ss-modo">
+                    <option value="resto">Todo lo que sobre</option>
+                    <option value="porcentaje">Un porcentaje de lo que sobre</option>
+                    <option value="cubrir">Lo que necesita la otra cuenta para sus gastos</option>
                     <option value="bloque">Lo que suma un bloque del presupuesto</option>
-                    <option value="fijo">Un importe fijo que escribo yo</option>
+                    <option value="fijo">Un importe fijo</option>
                 </select>
+                <p class="fg-nota" data-modo="resto porcentaje">«Lo que sobre» es lo que queda en la cuenta después de pagar sus gastos y de los demás movimientos.</p>
+                <p class="fg-nota" data-modo="cubrir">Se actualiza solo cuando cambien los gastos de esa cuenta.</p>
             </div>
-            <div class="fg" id="ss-fg-bloque">
-                <label>Bloque</label>
-                <select name="bloque">
+            <div class="fg" data-modo="porcentaje">
+                <label for="ss-porcentaje">Porcentaje (%)</label>
+                <input type="number" name="porcentaje" id="ss-porcentaje" step="0.01" min="0" max="100" value="50">
+            </div>
+            <div class="fg" data-modo="bloque">
+                <label for="ss-bloque">Bloque</label>
+                <select name="bloque" id="ss-bloque">
                     {% for valor, etiqueta in bloques_gasto %}<option value="{{ valor }}" {% if valor == 'anual' %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
                 </select>
                 <p class="fg-nota">Se actualiza solo cuando añadas o cambies gastos de ese bloque.</p>
             </div>
-            <div class="fg" id="ss-fg-fijo" hidden>
-                <label>Importe (€/mes)</label>
-                <input type="number" name="importe_manual" step="0.01" min="0" value="0">
+            <div class="fg" data-modo="fijo">
+                <label for="ss-importe">Importe (€/mes)</label>
+                <input type="number" name="importe_manual" id="ss-importe" step="0.01" min="0" value="0">
             </div>
-            <div class="fg"><label>Fondo de destino</label><select name="fondo_destino_id"><option value="">— Se queda reservado en el fondo de origen —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
+            <div class="fg"><label for="ss-nombre">Nombre (opcional)</label><input type="text" name="nombre" id="ss-nombre" maxlength="100" placeholder="Si lo dejas vacío, «A» y la cuenta"></div>
             <div class="fg">
                 <label>¿Cuándo aplica?</label>
-                <select name="solo_mes">
+                <select name="solo_mes" id="ss-mes">
                     <option value="">Todos los meses</option>
                     {% for num, nombre in meses %}<option value="{{ num }}">Solo {{ nombre }}</option>{% endfor %}
                 </select>
@@ -717,6 +778,27 @@
 .fondo-estado-gastos { margin-top:10px; font-size:0.76rem; }
 .fondo-estado-gastos summary { color:var(--muted); cursor:pointer; }
 .fe-gasto { display:flex; justify-content:space-between; gap:10px; padding:3px 0 3px 12px; color:var(--muted); }
+
+.fe-grupo { margin-top:4px; color:var(--text-color); }
+.fe-detalle { padding-left:12px; font-size:0.76rem; }
+.fe-detalle > span:first-child, .fe-gasto > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.fe-detalle .fe-val { font-weight:500; }
+.fondo-estado-filas .fondo-estado-gastos { margin:0 0 2px; padding-left:12px; }
+.tag-cobra { background:color-mix(in srgb, var(--primary-color) 12%, transparent); color:var(--primary-color); }
+
+/* Dónde cobra cada uno y lo que se queda allí */
+.cobra-lista { display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; margin-bottom:14px; }
+.cobra-fila { border:1px solid var(--border); border-left:4px solid var(--uc); border-radius:12px; padding:12px 14px; background:var(--surface); }
+.cobra-quien { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.88rem; color:var(--text-color); }
+.cobra-quien form { margin:0; min-width:0; max-width:100%; }
+.cobra-quien select { max-width:100%; width:auto; }
+.resumen-row > span:last-child { white-space:nowrap; }
+.cobra-nota { color:var(--muted); font-size:0.8rem; }
+.cobra-nota a { color:var(--primary-color); }
+.cobra-cuentas { display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:8px; font-size:0.8rem; color:var(--muted); }
+.cobra-cuentas b { color:var(--text-color); font-variant-numeric:tabular-nums; }
+.cobra-cuentas .cobra-gasto { color:var(--danger); }
+@media (max-width:700px) { .cobra-quien select { font-size:16px; min-height:44px; } }
 
 .transfer-lista { display:flex; flex-direction:column; gap:8px; }
 
@@ -1079,24 +1161,37 @@ function editarRegla(id,nombre,tipo,pct,fijo,fondoId,userId,color,soloMes){
     document.getElementById('modal-regla').style.display='flex';
 }
 
-function abrirModalSubsobre(){
-    document.getElementById('ss-fondo-origen').value='';
-    document.getElementById('modal-subsobre').style.display='flex';
+/* Enseña solo los campos del modo elegido: los demás estarían de adorno. */
+function modoMovimiento(modo){
+    document.getElementById('ss-modo').value=modo;
+    document.querySelectorAll('#form-subsobre [data-modo]').forEach(function(el){
+        el.hidden = el.dataset.modo.split(' ').indexOf(modo) === -1;
+    });
 }
-/* Enseña solo el campo del modo elegido: con los dos a la vista, uno siempre
-   está de adorno y se rellena sin efecto. */
-document.addEventListener('change', function (e) {
-    if (!e.target || e.target.id !== 'ss-modo') return;
-    var porBloque = e.target.value === 'bloque';
-    document.getElementById('ss-fg-bloque').hidden = !porBloque;
-    document.getElementById('ss-fg-fijo').hidden = porBloque;
-});
+var movimientoEditado='';
+function rellenarMovimiento(d){
+    movimientoEditado=d.id||'';
+    document.getElementById('ss-titulo').textContent=d.id?'Editar movimiento':'De una cuenta a otra';
+    document.getElementById('ss-fondo-origen').value=d.origen||'';
+    document.getElementById('ss-destino').value=d.destino||'';
+    document.getElementById('ss-nombre').value=d.nombre||'';
+    document.getElementById('ss-bloque').value=d.bloque||'anual';
+    document.getElementById('ss-importe').value=d.importe||'0';
+    document.getElementById('ss-porcentaje').value=Number(d.porcentaje)?d.porcentaje:'50';
+    document.getElementById('ss-mes').value=d.mes||'';
+    modoMovimiento(d.modo||'resto');
+    abrir('modal-subsobre');
+}
+function abrirModalSubsobre(){ rellenarMovimiento({}); }
+function editarMovimiento(btn){ rellenarMovimiento(btn.dataset); }
+document.getElementById('ss-modo').addEventListener('change', function(){ modoMovimiento(this.value); });
 
 function prepararSubsobre(){
-    /* El fondo de origen va en la URL, no en el formulario. */
     var origen=document.getElementById('ss-fondo-origen').value;
     if(!origen) return false;
-    document.getElementById('form-subsobre').action='/finanzas/distribucion/fondo/'+origen+'/subsobre/crear/';
+    document.getElementById('form-subsobre').action = movimientoEditado
+        ? '/finanzas/distribucion/subsobre/'+movimientoEditado+'/editar/'
+        : '/finanzas/distribucion/fondo/'+origen+'/subsobre/crear/';
     return true;
 }
 

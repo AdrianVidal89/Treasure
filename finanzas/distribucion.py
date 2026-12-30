@@ -3,9 +3,11 @@ Motor de distribución de Treasure.
 
 Flujo:
   1. Ingresos: base mensual + puntuales del mes + override AjusteIngresoMensual
-  2. Gastos individuales: restan del libre personal
+  2. Gastos: los de cada persona, y los de la cuenta en la que cobra, restan
+     de su libre antes que ninguna regla (se quedan en su cuenta)
   3. Reglas de reparto → aportaciones a fondos
-  4. Subsobres / cascada entre fondos (filtrados por solo_mes)
+  4. Subsobres / cascada entre fondos (filtrados por solo_mes), de la cuenta
+     que recibe a la que va detrás: «todo lo que sobre» necesita ese orden
   5. Categorización por tipo_fondo:
      - comun: cubre gastos asignados, resto → libre
      - ahorro: suma a ahorro total
@@ -165,6 +167,22 @@ def clasificar_salud(tasa):
     return 'rojo', 'Gastas más de lo que ingresas'
 
 
+def orden_de_cuentas(ids, pares):
+    """Las cuentas en el orden en que pasa el dinero: ninguna antes que las que
+    le mandan. `pares` son (origen, destino). Si dos se mandan dinero la una a
+    la otra no hay orden posible y van al final, tal como venían."""
+    pares = {(o, d) for o, d in pares if o != d and o in ids and d in ids}
+    orden, pendientes = [], list(ids)
+    while pendientes:
+        libres = [i for i in pendientes
+                  if not any(d == i and o in pendientes for o, d in pares)]
+        if not libres:
+            return orden + pendientes
+        orden.extend(libres)
+        pendientes = [i for i in pendientes if i not in libres]
+    return orden
+
+
 def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     """El reparto de un mes. `datos` es un `DatosReparto` ya cargado, para no
     volver a leer lo mismo cuando se recorren varios meses."""
@@ -319,24 +337,55 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     total_gastos_ind = Decimal('0')
     gastos_por_fondo = {}
 
+    # La cuenta en la que cobra cada uno, y de quién es cada una de esas.
+    cuenta_de = {}
+    for f in fondos:
+        if (f.recibe_nomina and f.tipo_fondo == 'comun'
+                and f.propietario_id in datos_miembros and f.propietario_id not in cuenta_de):
+            cuenta_de[f.propietario_id] = f
+    duenio_de = {f.id: uid for uid, f in cuenta_de.items()}
+    ids_fondos = {f.id for f in fondos}
+    for uid, dm in datos_miembros.items():
+        dm['cuenta'] = cuenta_de.get(uid)
+        dm['gastos_en_cuenta'] = Decimal('0')
+        dm['num_gastos_en_cuenta'] = 0
+        dm['apartado'] = Decimal('0')
+        dm['recibido'] = Decimal('0')
+
     for p in partidas:
         mensual = p.importe_mensual
+        personal = p.responsable_id in datos_miembros if p.responsable_id else False
+        # Un gasto personal lo paga la cuenta de su dueño, salvo que se haya
+        # asignado a otra a propósito.
+        paga = p.fondo_asignado_id if p.fondo_asignado_id in ids_fondos else None
+        if personal and not paga and p.responsable_id in cuenta_de:
+            paga = cuenta_de[p.responsable_id].id
 
-        if p.responsable_id and p.responsable_id in datos_miembros:
-            dm = datos_miembros[p.responsable_id]
-            dm['gastos_individuales'] += mensual
-            dm['libre_base'] -= mensual
-            dm['libre_ponderado'] -= mensual
+        if personal:
             total_gastos_ind += mensual
         else:
             gastos_hogar_total += mensual
-            if p.fondo_asignado_id:
-                gastos_por_fondo.setdefault(p.fondo_asignado_id, []).append({
-                    'id': p.id,
-                    'nombre': p.nombre,
-                    'importe_mensual': mensual,
-                    'categoria': p.categoria.nombre if p.categoria else '',
-                })
+
+        # Sale del libre de alguien si lo paga la cuenta donde cobra, o si es
+        # suyo y no lo paga ningún fondo.
+        quien = duenio_de.get(paga) if paga else (p.responsable_id if personal else None)
+        if quien is not None:
+            dm = datos_miembros[quien]
+            dm['libre_base'] -= mensual
+            dm['libre_ponderado'] -= mensual
+            dm['gastos_en_cuenta'] += mensual
+            dm['num_gastos_en_cuenta'] += 1
+        if personal and (paga is None or duenio_de.get(paga) == p.responsable_id):
+            datos_miembros[p.responsable_id]['gastos_individuales'] += mensual
+
+        if paga:
+            gastos_por_fondo.setdefault(paga, []).append({
+                'id': p.id,
+                'nombre': p.nombre,
+                'importe_mensual': mensual,
+                'categoria': p.categoria.nombre if p.categoria else '',
+                'personal': personal,
+            })
 
     total_gastos_all = total_gastos_ind + gastos_hogar_total
 
@@ -360,15 +409,76 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'subsobres': [],
         'gastos_asignados': gastos_por_fondo.get(f.id, []),
         'gastos_cubiertos': sum(g['importe_mensual'] for g in gastos_por_fondo.get(f.id, [])),
+        # Los del presupuesto común: para saber cuáles no paga ningún fondo.
+        'gastos_hogar_cubiertos': sum(
+            (g['importe_mensual'] for g in gastos_por_fondo.get(f.id, []) if not g['personal']),
+            Decimal('0')),
+        'cobra': '', 'cobra_uid': None, 'ingreso_nomina': Decimal('0'),
+        'ingreso_aparte': Decimal('0'),
+        'entradas': [], 'salidas': [],
     } for f in fondos}
+
+    def _entra(fondo_id, importe_b, importe_p, origen, concepto, clase):
+        """Dinero que llega a una cuenta. Si es la de alguien, es suyo: puede
+        seguir su camino con las reglas y movimientos que vengan después."""
+        fa = fondos_aportaciones[fondo_id]
+        fa['total_aportacion_base'] += importe_b
+        fa['total_aportacion_pond'] += importe_p
+        if importe_b:
+            fa['entradas'].append({
+                'origen': origen, 'concepto': concepto, 'importe': importe_b, 'clase': clase,
+            })
+        if fondo_id in duenio_de:
+            dm = datos_miembros[duenio_de[fondo_id]]
+            dm['libre_base'] += importe_b
+            dm['libre_ponderado'] += importe_p
+            dm['recibido'] += importe_b
+
+    def _aportar(regla, uid, importe_b, importe_p):
+        """Una regla mueve dinero de una persona a un fondo."""
+        dm = datos_miembros[uid]
+        cuenta = cuenta_de.get(uid)
+        propia = bool(cuenta and regla.fondo_id == cuenta.id)
+        dm['libre_base'] -= importe_b
+        dm['libre_ponderado'] -= importe_p
+        dm['aportaciones_fondos'].append({
+            'regla': regla, 'fondo': regla.fondo, 'propia': propia,
+            'importe_base': importe_b, 'importe_pond': importe_p,
+        })
+        if propia:
+            # «Deja 300 € en mi cuenta»: no se transfiere nada, pero las reglas
+            # siguientes ya no cuentan con ese dinero.
+            dm['apartado'] += importe_b
+            return
+        user = dm['miembro'].user
+        if cuenta and importe_b:
+            fondos_aportaciones[cuenta.id]['salidas'].append({
+                'destino': regla.fondo.nombre if regla.fondo else regla.nombre,
+                'concepto': regla.nombre, 'importe': importe_b,
+            })
+        if regla.fondo_id and regla.fondo_id in fondos_aportaciones:
+            _entra(regla.fondo_id, importe_b, importe_p,
+                   cuenta.nombre if cuenta else (user.first_name or user.username),
+                   regla.nombre, 'regla')
+            fondos_aportaciones[regla.fondo_id]['aportantes'].append({
+                'miembro': dm['miembro'],
+                'importe_base': importe_b, 'importe_pond': importe_p,
+            })
 
     # Los movimientos entre fondos se calculan aquí, antes de las reglas, porque
     # una regla «cubrir fondo» necesita saber cuánto va a salir de cada fondo.
-    importes_subsobres = [(ss, ss.importe_en(limites_bloque)) for ss in subsobres]
-    necesidad_fondo = {fid: fa['gastos_cubiertos'] for fid, fa in fondos_aportaciones.items()}
+    importes_subsobres = [(ss, ss.importe_en(limites_bloque)) for ss in subsobres if not ss.calculo]
+    ids_orden = orden_de_cuentas(
+        [f.id for f in fondos], [(ss.fondo_id, ss.fondo_destino_id) for ss in subsobres])
+    # Lo personal que paga la cuenta de su dueño no lo tiene que cubrir nadie más.
+    gastos_a_cubrir = {
+        fid: fa['gastos_hogar_cubiertos'] if fid in duenio_de else fa['gastos_cubiertos']
+        for fid, fa in fondos_aportaciones.items()
+    }
+    necesidad_fondo = dict(gastos_a_cubrir)
     desglose_necesidad = {fid: {
-        'gastos': fa['gastos_cubiertos'],
-        'num_gastos': len(fa['gastos_asignados']),
+        'gastos': gastos_a_cubrir[fid],
+        'num_gastos': sum(1 for g in fa['gastos_asignados'] if not (fid in duenio_de and g['personal'])),
         'salidas': [], 'entradas': [],
     } for fid, fa in fondos_aportaciones.items()}
     for ss, importe in importes_subsobres:
@@ -385,6 +495,34 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             desglose_necesidad[ss.fondo_destino_id]['entradas'].append({
                 'nombre': ss.nombre, 'importe': importe, 'origen': ss.fondo.nombre,
             })
+
+    # «Lo que necesita la cuenta de destino», desde la última cuenta hacia
+    # atrás: lo que necesita Provisión lo necesita también la que la alimenta.
+    cubrir = [ss for ss in subsobres if ss.calculo == 'cubrir' and ss.fondo_destino_id in necesidad_fondo]
+    for fid in reversed(ids_orden):
+        for ss in cubrir:
+            if ss.fondo_destino_id != fid or ss.fondo_id not in necesidad_fondo:
+                continue
+            importe = max(necesidad_fondo[fid], Decimal('0'))
+            if importe <= 0:
+                continue
+            necesidad_fondo[fid] -= importe
+            necesidad_fondo[ss.fondo_id] += importe
+            desglose_necesidad[ss.fondo_id]['salidas'].append({
+                'nombre': ss.nombre, 'importe': importe, 'destino': ss.fondo_destino.nombre,
+            })
+            desglose_necesidad[fid]['entradas'].append({
+                'nombre': ss.nombre, 'importe': importe, 'origen': ss.fondo.nombre,
+            })
+            importes_subsobres.append((ss, importe))
+
+    # Lo que ya se sabe que va a salir de la cuenta donde cobra alguien no lo
+    # pueden repartir sus reglas.
+    for ss, importe in importes_subsobres:
+        if ss.fondo_id in duenio_de and importe > 0:
+            dm = datos_miembros[duenio_de[ss.fondo_id]]
+            dm['libre_base'] -= importe
+            dm['libre_ponderado'] -= importe
 
     def _proporcion(dm):
         # `ingreso_base` es el ingreso de ESE mes: el declarado en «Ajustar
@@ -429,6 +567,9 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         frente al hogar, menos lo que ya haya puesto en ese fondo."""
         if fondo_id not in fondos_aportaciones:
             return Decimal('0')
+        if duenio_de.get(fondo_id) == uid:
+            # Los gastos de su propia cuenta ya se han quedado en ella.
+            return Decimal('0')
         fila = _calculo(fondo_id)['filas'][uid]
         fila['con_regla'] = True
         return max(fila['le_toca'] - _ya_puesto(fondo_id, datos_miembros[uid]), Decimal('0'))
@@ -437,43 +578,20 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         if regla.tipo_regla == 'cubrir_fondo' and not regla.usuario_id:
             # El hogar cubre lo que necesita el fondo y cada uno pone según su
             # ingreso: quien gana el doble pone el doble.
-            for uid, dm in datos_miembros.items():
+            for uid in datos_miembros:
                 importe = _parte_de_miembro(regla.fondo_id, uid)
-                dm['libre_base'] -= importe
-                dm['libre_ponderado'] -= importe
-                dm['aportaciones_fondos'].append({
-                    'regla': regla, 'fondo': regla.fondo,
-                    'importe_base': importe, 'importe_pond': importe,
-                })
-                if regla.fondo_id in fondos_aportaciones:
-                    fa = fondos_aportaciones[regla.fondo_id]
-                    fa['total_aportacion_base'] += importe
-                    fa['total_aportacion_pond'] += importe
-                    fa['aportantes'].append({
-                        'miembro': dm['miembro'],
-                        'importe_base': importe, 'importe_pond': importe,
-                    })
+                _aportar(regla, uid, importe, importe)
             continue
 
         if regla.tipo_regla == 'resto' and not regla.usuario_id:
             # Cada uno manda lo que le queda libre: el sobrante va entero al fondo.
             for uid, dm in datos_miembros.items():
-                importe_b = max(dm['libre_base'], Decimal('0'))
-                importe_p = max(dm['libre_ponderado'], Decimal('0'))
-                dm['libre_base'] -= importe_b
-                dm['libre_ponderado'] -= importe_p
-                dm['aportaciones_fondos'].append({
-                    'regla': regla, 'fondo': regla.fondo,
-                    'importe_base': importe_b, 'importe_pond': importe_p,
-                })
-                if regla.fondo_id and regla.fondo_id in fondos_aportaciones:
-                    fa = fondos_aportaciones[regla.fondo_id]
-                    fa['total_aportacion_base'] += importe_b
-                    fa['total_aportacion_pond'] += importe_p
-                    fa['aportantes'].append({
-                        'miembro': dm['miembro'],
-                        'importe_base': importe_b, 'importe_pond': importe_p,
-                    })
+                if duenio_de.get(regla.fondo_id) == uid:
+                    # Todos mandan lo suyo a la cuenta de uno: el dueño ya lo
+                    # tiene allí.
+                    continue
+                _aportar(regla, uid, max(dm['libre_base'], Decimal('0')),
+                         max(dm['libre_ponderado'], Decimal('0')))
             continue
 
         if regla.usuario_id and regla.usuario_id in datos_miembros:
@@ -495,21 +613,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 importe_b = regla.importe_fijo
                 importe_p = regla.importe_fijo
 
-            dm['libre_base'] -= importe_b
-            dm['libre_ponderado'] -= importe_p
-            dm['aportaciones_fondos'].append({
-                'regla': regla, 'fondo': regla.fondo,
-                'importe_base': importe_b, 'importe_pond': importe_p,
-            })
-
-            if regla.fondo_id and regla.fondo_id in fondos_aportaciones:
-                fa = fondos_aportaciones[regla.fondo_id]
-                fa['total_aportacion_base'] += importe_b
-                fa['total_aportacion_pond'] += importe_p
-                fa['aportantes'].append({
-                    'miembro': dm['miembro'],
-                    'importe_base': importe_b, 'importe_pond': importe_p,
-                })
+            _aportar(regla, regla.usuario_id, importe_b, importe_p)
         else:
             libre_b_total = sum(dm['libre_base'] for dm in datos_miembros.values())
             libre_p_total = sum(dm['libre_ponderado'] for dm in datos_miembros.values())
@@ -530,28 +634,19 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 importe_b = round(total_b * prop, 2)
                 importe_p = round(total_p * prop, 2)
 
-                dm['libre_base'] -= importe_b
-                dm['libre_ponderado'] -= importe_p
-                dm['aportaciones_fondos'].append({
-                    'regla': regla, 'fondo': regla.fondo,
-                    'importe_base': importe_b, 'importe_pond': importe_p,
-                })
-
-                if regla.fondo_id and regla.fondo_id in fondos_aportaciones:
-                    fa = fondos_aportaciones[regla.fondo_id]
-                    fa['total_aportacion_base'] += importe_b
-                    fa['total_aportacion_pond'] += importe_p
-                    fa['aportantes'].append({
-                        'miembro': dm['miembro'],
-                        'importe_base': importe_b, 'importe_pond': importe_p,
-                    })
+                _aportar(regla, uid, importe_b, importe_p)
 
     # Cierre de cada cálculo: lo que acaba poniendo cada uno en el fondo (por
     # esta regla o por otras) y si el fondo queda cubierto.
     for fid, calc in calculos_cubrir.items():
         filas = list(calc['filas'].values())
         for fila in filas:
-            fila['aporta'] = _ya_puesto(fid, datos_miembros[fila['uid']])
+            if duenio_de.get(fid) == fila['uid']:
+                # Es su cuenta: su parte ya se ha quedado en ella.
+                fila['con_regla'] = True
+                fila['aporta'] = fila['le_toca']
+            else:
+                fila['aporta'] = _ya_puesto(fid, datos_miembros[fila['uid']])
             fila['de_mas'] = max(fila['aporta'] - fila['le_toca'], Decimal('0'))
         calc['filas'] = filas
         calc['total_ingreso'] = total_base_hogar
@@ -568,13 +663,20 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     # `importe_en` y no `importe_manual`: un movimiento puede seguir a un
     # bloque del presupuesto, y leyendo el campo a pelo se quedaba con la
     # cifra que se tecleó el día que se creó.
+    fijos = {}
     for ss, importe in importes_subsobres:
-        if ss.fondo_id not in fondos_aportaciones:
-            continue
+        fijos.setdefault(ss.fondo_id, []).append((ss, importe))
+    variables = {}
+    for ss in subsobres:
+        # Mandar el resto a ninguna parte (o a la misma cuenta) no mueve nada.
+        if (ss.calculo in ('resto', 'porcentaje') and ss.fondo_destino_id in fondos_aportaciones
+                and ss.fondo_destino_id != ss.fondo_id):
+            variables.setdefault(ss.fondo_id, []).append(ss)
+
+    def _mover(ss, importe, reservado=False):
         fa_origen = fondos_aportaciones[ss.fondo_id]
         if importe <= 0:
-            continue
-
+            return
         fa_origen['total_cascada_saliente'] += importe
         fa_origen['subsobres'].append({
             'id': ss.id,
@@ -583,15 +685,23 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             'importe': importe,
             'bloque': ss.bloque,
             'bloque_display': ss.get_bloque_display() if ss.bloque else '',
+            'calculo': ss.calculo,
+            'porcentaje': ss.porcentaje,
             'fondo_destino': ss.fondo_destino,
             'solo_mes': ss.solo_mes,
             'solo_mes_display': ss.get_solo_mes_display() if ss.solo_mes else '',
         })
+        fa_origen['salidas'].append({
+            'destino': ss.fondo_destino.nombre if ss.fondo_destino else 'Reserva',
+            'concepto': ss.nombre, 'importe': importe,
+        })
+        if ss.fondo_id in duenio_de and not reservado:
+            dm = datos_miembros[duenio_de[ss.fondo_id]]
+            dm['libre_base'] -= importe
+            dm['libre_ponderado'] -= importe
 
         if ss.fondo_destino_id and ss.fondo_destino_id in fondos_aportaciones:
-            fa_destino = fondos_aportaciones[ss.fondo_destino_id]
-            fa_destino['total_aportacion_base'] += importe
-            fa_destino['total_aportacion_pond'] += importe
+            _entra(ss.fondo_destino_id, importe, importe, ss.fondo.nombre, ss.nombre, 'movimiento')
 
         transferencias_cascada.append({
             'subsobre_id': ss.id,
@@ -601,8 +711,46 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             'tipo': ss.tipo, 'color': ss.fondo.color,
         })
 
+    def _sobra(fid):
+        if fid in duenio_de:
+            return datos_miembros[duenio_de[fid]]['libre_base']
+        fa = fondos_aportaciones[fid]
+        return fa['total_aportacion_base'] - fa['gastos_cubiertos'] - fa['total_cascada_saliente']
+
+    for fid in ids_orden:
+        for ss, importe in fijos.get(fid, []):
+            _mover(ss, importe, reservado=True)
+        # Los porcentajes, todos sobre lo mismo: lo que sobra tras pagar los
+        # gastos y los importes sabidos. «Todo lo que sobre», siempre al final.
+        base = max(_sobra(fid), Decimal('0'))
+        for ss in variables.get(fid, []):
+            if ss.calculo == 'porcentaje':
+                _mover(ss, min(round(base * ss.porcentaje / 100, 2), max(_sobra(fid), Decimal('0'))))
+        for ss in variables.get(fid, []):
+            if ss.calculo == 'resto':
+                _mover(ss, max(_sobra(fid), Decimal('0')))
+
+    # La cuenta donde cobra alguien: entra lo que cobra, salen sus reglas.
+    for uid, cuenta in cuenta_de.items():
+        dm, fa = datos_miembros[uid], fondos_aportaciones[cuenta.id]
+        fuera = dm['ingreso_fuera']
+        user = dm['miembro'].user
+        fa['cobra'] = user.first_name or user.username
+        fa['cobra_uid'] = uid
+        fa['ingreso_nomina'] = dm['ingreso_base']
+        fa['ingreso_aparte'] = fuera
+        fa['total_aportacion_base'] += dm['ingreso_base'] + fuera
+        fa['total_aportacion_pond'] += dm['ingreso_ponderado'] + fuera
+        fa['entradas'].insert(0, {
+            'origen': fa['cobra'], 'concepto': 'Ingresos del mes',
+            'importe': dm['ingreso_base'] + fuera, 'clase': 'ingreso',
+        })
+        fa['total_cascada_saliente'] += sum(
+            (ap['importe_base'] for ap in dm['aportaciones_fondos'] if not ap['propia']), Decimal('0'))
+
     for fid, fa in fondos_aportaciones.items():
         fa['total_aportacion_neta'] = fa['total_aportacion_base'] - fa['total_cascada_saliente']
+        fa['queda'] = fa['total_aportacion_neta'] - fa['gastos_cubiertos']
 
     # =========================================================
     # PASO 5: Categorización por tipo_fondo
@@ -626,7 +774,12 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             cubiertos = fa['gastos_cubiertos']
             total_gastos_cubiertos += cubiertos
             resto = neta - cubiertos
-            libre_comun += max(resto, Decimal('0'))
+            if fid in duenio_de:
+                # Lo que queda en la cuenta de alguien ya cuenta como su libre;
+                # solo falta lo que apartó allí con una regla.
+                libre_comun += datos_miembros[duenio_de[fid]]['apartado']
+            else:
+                libre_comun += max(resto, Decimal('0'))
             fa['libre_fondo'] = resto
             fa['destino_tipo'] = 'gastos'
         else:
@@ -656,7 +809,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     for uid, dm in datos_miembros.items():
         nombre = dm['miembro'].user.first_name or dm['miembro'].user.username
         for ap in dm['aportaciones_fondos']:
-            if ap['importe_base'] > 0:
+            if ap['importe_base'] > 0 and not ap['propia']:
                 destino = ap['fondo'].nombre if ap['fondo'] else ap['regla'].nombre
                 cuenta = ap['fondo'].cuenta_asociada if ap['fondo'] and ap['fondo'].cuenta_asociada else ''
                 transferencias.append({
@@ -676,16 +829,16 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     # cuenta son UNA transferencia en el banco.
     for uid, dm in datos_miembros.items():
         dm['aportaciones_total'] = sum(
-            ap['importe_base'] for ap in dm['aportaciones_fondos']
+            ap['importe_base'] for ap in dm['aportaciones_fondos'] if not ap['propia']
         )
         # Lo que no se reparte se queda en la cuenta de quien lo cobra.
-        dm['queda_en_cuenta'] = dm['libre_base'] + dm['ingreso_fuera']
+        dm['queda_en_cuenta'] = dm['libre_base'] + dm['apartado'] + dm['ingreso_fuera']
         dm['pct_ingreso'] = (
             round(dm['ingreso_base'] / total_base_hogar * 100, 2) if total_base_hogar > 0 else Decimal('0')
         )
         por_destino = {}
         for ap in dm['aportaciones_fondos']:
-            if ap['importe_base'] <= 0:
+            if ap['importe_base'] <= 0 or ap['propia']:
                 continue
             clave = ('f', ap['fondo'].id) if ap['fondo'] else ('r', ap['regla'].id)
             t = por_destino.setdefault(clave, {
@@ -726,6 +879,12 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
 
         'datos_miembros': list(datos_miembros.values()),
         'fondos_aportaciones': list(fondos_aportaciones.values()),
+        'orden_cuentas': orden_de_cuentas(
+            [f.id for f in fondos if f.id in duenio_de] + [f.id for f in fondos if f.id not in duenio_de],
+            [(cuenta_de[uid].id, ap['fondo'].id)
+             for uid, dm in datos_miembros.items() if uid in cuenta_de
+             for ap in dm['aportaciones_fondos'] if ap['fondo'] and ap['importe_base'] > 0]
+            + [(ss.fondo_id, ss.fondo_destino_id) for ss in subsobres]),
         'transferencias': transferencias,
         'transferencias_cascada': transferencias_cascada,
         'calculos_cubrir': list(calculos_cubrir.values()),
