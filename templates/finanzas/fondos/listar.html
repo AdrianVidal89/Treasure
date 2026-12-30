@@ -70,7 +70,7 @@
     </div>
     {% endif %}
     <div class="fondo-card-meta">
-        {% if fd.fondo.recibe_nomina %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fd.fondo.titular_nombre }}</span>{% else %}<span class="tag-tipo tag-{{ fd.fondo.tipo_fondo }}">{{ fd.fondo.get_tipo_fondo_display }}</span>{% endif %}
+        {% if fd.fondo.recibe_nomina %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fd.fondo.titular_nombre }}{% if fd.cobran %} y {{ fd.cobran }}{% endif %}</span>{% elif fd.cobran %}<span class="tag-tipo tag-cobra">Aquí cobra{% if ' y ' in fd.cobran %}n{% endif %} {{ fd.cobran }}</span>{% else %}<span class="tag-tipo tag-{{ fd.fondo.tipo_fondo }}">{{ fd.fondo.get_tipo_fondo_display }}</span>{% endif %}
         <span title="Titular del fondo (Informe Hacienda)">· {{ fd.fondo.titular_nombre }}</span>
         {% if fd.fondo.cuenta_asociada %}<span>· {{ fd.fondo.cuenta_asociada }}</span>{% endif %}
     </div>

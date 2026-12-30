@@ -272,22 +272,122 @@ class FlujosEntreCuentasTests(TestCase):
         self.assertEqual(self.cuenta(f, self.nomina)['queda'], D('4000'))
         self.assertEqual(self.persona(f, self.irene)['libre_base'], D('4000'))
         r = self.client.get(reverse('finanzas:vista_distribucion'), {'mes': 5, 'anio': anio})
-        self.assertContains(r, 'cobrado en Conjunta')
+        self.assertContains(r, 'Guardias: 800,00 € en Conjunta')
+
+    # ── Cobrar en una cuenta compartida ────────────────────────────────
+
+    def test_la_nomina_entra_en_la_conjunta_y_los_demas_cubren_lo_que_falta(self):
+        self.conjunta.cobran.add(self.adrian)
+        nomina = self.persona(self.flujo(), self.adrian)['ingreso_base']
+        self.gasto('Casa', nomina + 500, fondo=self.conjunta)
+        self.regla('cubrir_fondo', self.conjunta)
+        f = self.flujo()
+        adrian = self.persona(f, self.adrian)
+        self.assertEqual((adrian['libre_base'], adrian['queda_en_cuenta']), (D('0'), D('0')))
+        # Los 500 que faltan los pone Irene entera; Adrian ya lo ha puesto todo.
+        self.assertEqual(self.persona(f, self.irene)['aportaciones_total'], D('500'))
+        self.assertEqual(self.cuenta(f, self.conjunta)['queda'], D('0'))
+        self.assertTrue(f['calculos_cubrir'][0]['cuadra'])
+
+    def test_lo_que_pone_quien_cobra_en_la_conjunta_sale_de_la_conjunta(self):
+        self.conjunta.cobran.add(self.adrian)
+        self.gasto('Gimnasio', '50', de=self.adrian)         # personal: lo paga la conjunta
+        self.gasto('Luz', '600', fondo=self.provision)
+        self.regla('cubrir_fondo', self.provision)
+        self.regla('fijo', self.ahorro, self.adrian, orden=1, importe_fijo=D('100'))
+        self.regla('porcentaje', self.ahorro, None, orden=2, porcentaje=D('10'))
+        self.regla('resto', self.conjunta, None, orden=3)
+        f = self.flujo()
+        adrian = self.persona(f, self.adrian)
+        parte = adrian['aportaciones_total'] - 100
+        self.assertGreater(parte, 0)
+        self.assertEqual(adrian['libre_base'], D('0'))
+        conjunta = self.cuenta(f, self.conjunta)
+        self.assertEqual(conjunta['total_cascada_saliente'], parte + 100)
+        self.assertEqual(self.cuenta(f, self.provision)['queda'], D('0'))
+        self.assertEqual(conjunta['gastos_cubiertos'], D('50'))
+
+    def test_cobrar_en_la_cuenta_del_otro(self):
+        self.nomina.cobran.add(self.adrian)
+        self.gasto('Gimnasio', '50', de=self.adrian)
+        self.regla('fijo', self.ahorro, self.adrian, importe_fijo=D('100'))
+        self.regla('resto', self.conjunta, self.irene, orden=1)
+        self.mover(self.conjunta, self.provision, 'resto')
+        f = self.flujo()
+        self.assertEqual(self.cuenta(f, self.nomina)['queda'], D('0'))
+        self.assertEqual(self.cuenta(f, self.provision)['queda'], f['ingreso_base_hogar'] - 150)
+
+    def test_corregir_un_mes_cerrado_de_quien_cobra_en_la_conjunta(self):
+        from .cierres import congelar_mes, flujo_del_mes
+        from .models import AjusteIngresoMensual, CierreMensual, FuenteIngreso
+        self.conjunta.cobran.add(self.adrian)
+        CierreMensual.objects.all().delete()
+        anio = datetime.date.today().year - 1
+        congelar_mes(self.hogar, anio, 5)
+        self.conjunta.cobran.clear()
+        AjusteIngresoMensual.objects.create(
+            fuente=FuenteIngreso.objects.get(usuario=self.adrian), mes=5, importe_real=D('1234'),
+            **{'año': anio})
+        f = flujo_del_mes(self.hogar, 5, anio)
+        self.assertEqual(self.cuenta(f, self.conjunta)['queda'], D('1234'))
+        self.assertEqual(self.persona(f, self.adrian)['libre_base'], D('0'))
+        r = self.client.get(reverse('finanzas:vista_distribucion'), {'mes': 5, 'anio': anio})
+        self.assertContains(r, '1.234,00 € en Conjunta')
+
+    # ── El mapa ────────────────────────────────────────────────────────
+
+    def test_el_mapa_cuadra_con_las_cuentas_y_dice_lo_que_falta(self):
+        from .mapa import mapa_del_dinero
+        self.nomina.cobran.add(self.adrian)
+        self.gasto('Casa', '900', fondo=self.provision)
+        self.gasto('Garaje', '80')
+        self.regla('resto', self.conjunta, self.irene)
+        f = self.flujo()
+        m = mapa_del_dinero(f)
+        entra = {}
+        for e in m['dibujo']['enlaces']:
+            entra[e['a']] = entra.get(e['a'], 0) + e['importe']
+        for n in m['dibujo']['nodos']:
+            if n['tipo'] == 'cuenta':
+                self.assertAlmostEqual(entra.get(n['id'], 0), n['entra'], 2)
+        falta, sin_cuenta = m['avisos']
+        self.assertEqual((falta['cuenta'], falta['importe'], falta['desde']),
+                         (self.provision, D('900'), self.conjunta))
+        self.assertEqual((sin_cuenta['tipo'], sin_cuenta['importe']), ('sin_cuenta', D('80')))
+        self.assertEqual([(t['origen'], t['destino']) for t in m['transferencias']],
+                         [('Nómina Irene', 'Conjunta')])
+        self.mover(self.conjunta, self.provision, 'cubrir')
+        self.assertEqual([a['tipo'] for a in mapa_del_dinero(self.flujo())['avisos']], ['sin_cuenta'])
+
+    def test_quien_reparte_su_sueldo_a_mano_puede_elegir_cuenta_de_un_toque(self):
+        from .mapa import mapa_del_dinero
+        from .models import FuenteIngreso
+        FuenteIngreso.objects.filter(usuario=self.adrian).update(cuenta=self.conjunta)
+        self.gasto('Gimnasio', '50', de=self.adrian)
+        aviso = mapa_del_dinero(self.flujo())['avisos'][0]
+        self.assertEqual((aviso['tipo'], aviso['cuenta']), ('sin_cobro', self.conjunta))
 
     # ── Pantallas ───────────────────────────────────────────────────────
 
-    def test_elegir_donde_cobra_es_una_por_persona_y_solo_suya(self):
+    def test_elegir_donde_cobra_es_una_por_persona(self):
         from .models import FondoFamiliar
         otra = FondoFamiliar.objects.create(
             hogar=self.hogar, nombre='Caixa', tipo_fondo='comun', propietario=self.irene)
         url = reverse('finanzas:elegir_cuenta_nomina')
         self.client.post(url, {'usuario_id': self.irene.id, 'fondo_id': otra.id})
         self.assertEqual(list(FondoFamiliar.objects.filter(recibe_nomina=True)), [otra])
-        # La conjunta no es de Irene.
-        r = self.client.post(url, {'usuario_id': self.irene.id, 'fondo_id': self.conjunta.id})
-        self.assertEqual(r.status_code, 404)
-        self.client.post(url, {'usuario_id': self.irene.id, 'fondo_id': ''})
+        # También en la conjunta, y los dos a la vez.
+        for u in (self.irene, self.adrian):
+            self.client.post(url, {'usuario_id': u.id, 'fondo_id': self.conjunta.id})
         self.assertFalse(FondoFamiliar.objects.filter(recibe_nomina=True).exists())
+        self.assertEqual(self.conjunta.cobran.count(), 2)
+        r = self.client.get(reverse('finanzas:listar_fondos'))
+        self.assertContains(r, 'Aquí cobran')
+        self.assertEqual(self.client.get(reverse('finanzas:vista_distribucion')).status_code, 200)
+        self.client.post(url, {'usuario_id': self.irene.id, 'fondo_id': otra.id})
+        self.assertEqual(list(self.conjunta.cobran.all()), [self.adrian])
+        self.client.post(url, {'usuario_id': self.adrian.id, 'fondo_id': ''})
+        self.assertFalse(self.conjunta.cobran.exists())
 
     def test_crear_y_editar_un_movimiento(self):
         from .models import SubsobreFondo

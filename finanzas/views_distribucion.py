@@ -13,8 +13,10 @@ from .models import (
     FuenteIngreso, AjusteIngresoMensual, PartidaGasto,
 )
 from .distribucion import calcular_resumen_anual
+from .mapa import ingresos_en_otras, mapa_del_dinero
 from .peticion import anio_valido
 from .colores import color_valido
+from .signals import _congelar_antes_de_cambiar
 
 MESES = [
     (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
@@ -104,17 +106,17 @@ def vista_distribucion(request):
         else:
             regla.cuenta_origen = origen
 
+    nombres = {fa['fondo'].id: fa['fondo'].nombre for fa in datos['fondos_aportaciones']}
     fuentes = [] if solo_lectura else list(
         FuenteIngreso.objects.filter(hogar=hogar, activo=True).order_by('nombre'))
-    # Dónde cobra cada uno: solo sirven sus propias cuentas.
+    # Dónde cobra cada uno: en cualquier cuenta, también en la conjunta.
     donde_cobra = [{
         'dm': dm,
-        'opciones': [f for f in fondos
-                     if f.tipo_fondo == 'comun' and f.propietario_id == dm['miembro'].user.id],
         'elegida': getattr(dm.get('cuenta'), 'id', None),
         'fuentes': [f for f in fuentes if f.usuario_id == dm['miembro'].user.id],
-        'otras': (dm.get('ingreso_otras') or Decimal('0')) + (dm.get('fuera_otras') or Decimal('0')),
-        'reparte': dm['ingreso_base'] - (dm.get('ingreso_otras') or Decimal('0')) - dm['gastos_en_cuenta'],
+        'otras': any(f.cuenta_id and f.cuenta_id != getattr(dm.get('cuenta'), 'id', None)
+                     for f in fuentes if f.usuario_id == dm['miembro'].user.id),
+        'en_otras': ingresos_en_otras(dm, nombres),
     } for dm in datos['datos_miembros']]
 
     # Los movimientos que este mes no mueven nada también se listan: si no,
@@ -141,7 +143,19 @@ def vista_distribucion(request):
             for i in datos.get('ingresos_fuera_reparto') or []
         ]
 
+    # De dónde puede salir dinero: de donde cobra alguien salen sus reglas
+    # (p…); de las demás cuentas, los movimientos (c…).
+    cobra_alguien = {fa['fondo'].id: fa['cobra_uid'] for fa in datos['fondos_aportaciones'] if fa.get('cobra_uid')}
+    origenes = [{'valor': f'p{cobra_alguien[f.id]}' if f.id in cobra_alguien else f'c{f.id}', 'nombre': f.nombre}
+                for f in fondos if f.tipo_fondo != 'inversion']
+    origenes += [{'valor': f"p{dm['miembro'].user.id}",
+                  'nombre': f"Lo que cobra {dm['miembro'].user.first_name or dm['miembro'].user.username}"}
+                 for dm in datos['datos_miembros'] if not dm.get('cuenta')]
+
     return render(request, 'finanzas/distribucion/vista.html', {
+        'mapa': mapa_del_dinero(datos),
+        'origenes': origenes,
+        'hay_movimientos': bool(activos or movimientos_parados),
         'hogar': hogar,
         'd': datos,
         'ah': desglose_ahorro(datos),
@@ -289,19 +303,26 @@ def elegir_cuenta_nomina(request):
         return redirect('finanzas:vista_distribucion')
     nombre = miembro.user.first_name or miembro.user.username
 
-    suyas = FondoFamiliar.objects.filter(
-        hogar=hogar, activo=True, tipo_fondo='comun', propietario=miembro.user)
     fondo_id = request.POST.get('fondo_id') or ''
-    elegida = get_object_or_404(suyas, id=fondo_id) if fondo_id.isdigit() else None
+    elegida = get_object_or_404(
+        FondoFamiliar.objects.exclude(tipo_fondo='inversion'), id=fondo_id, hogar=hogar, activo=True,
+    ) if fondo_id.isdigit() else None
+    # En una cuenta suya salen de ahí sus reglas; en otra, el dinero es de la cuenta.
+    propia = elegida if elegida and elegida.tipo_fondo == 'comun' and elegida.propietario_id == miembro.user_id else None
 
     # Con save() y no update(): la señal guarda antes la foto de los meses cerrados.
     for f in FondoFamiliar.objects.filter(hogar=hogar, propietario=miembro.user, recibe_nomina=True):
-        if elegida is None or f.id != elegida.id:
+        if propia is None or f.id != propia.id:
             f.recibe_nomina = False
             f.save(update_fields=['recibe_nomina'])
-    if elegida:
-        elegida.recibe_nomina = True
-        elegida.save(update_fields=['recibe_nomina'])
+    # Lo compartido no pasa por save(): la foto se pide a mano.
+    _congelar_antes_de_cambiar(hogar)
+    miembro.user.cobra_en_compartida.set([elegida] if elegida and not propia else [])
+    if elegida and not propia:
+        messages.success(request, f"{nombre} cobra en «{elegida.nombre}»: su dinero entra directo ahí.")
+    elif propia:
+        propia.recibe_nomina = True
+        propia.save(update_fields=['recibe_nomina'])
         messages.success(request, f"{nombre} cobra en «{elegida.nombre}»: ahí se queda lo de sus gastos y se reparte el resto.")
     else:
         messages.success(request, f"{nombre} ya no tiene marcada la cuenta donde cobra.")

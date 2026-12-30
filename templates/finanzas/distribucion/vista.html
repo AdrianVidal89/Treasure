@@ -59,16 +59,18 @@
 {% endif %}
 
 <!-- ===== GUÍA DE PASOS ===== -->
-<nav class="pasos-guia" aria-label="Pasos del reparto">
-    <a href="#paso-entra"><span class="pg-num">1</span><span class="pg-txt">Lo que entra</span></a>
-    <a href="#paso-reparte"><span class="pg-num">2</span><span class="pg-txt">Cómo se reparte</span></a>
-    <a href="#paso-fondos"><span class="pg-num">3</span><span class="pg-txt">Cada cuenta</span></a>
-    <a href="#paso-transferencias"><span class="pg-num">4</span><span class="pg-txt">Qué transfiere cada uno</span></a>
+<nav class="pasos-guia" aria-label="En esta página">
+    {% if mapa %}<a href="#mapa">El mapa</a>
+    <a href="#paso-transferencias">Transferencias</a>{% endif %}
+    <a href="#paso-entra">Quién cobra</a>
+    <a href="#paso-reparte">Cómo se mueve</a>
+    <a href="#paso-fondos">Cada cuenta</a>
 </nav>
 
 <!-- ===== RESUMEN: lo que entra, lo que se gasta y lo que se ahorra =====
      Todo lo que no se gasta es ahorro: el discrecional ya está en los gastos,
      así que lo que sobra no es «libre», es dinero que no se va a usar. -->
+<div id="reparto-vivo">
 <section class="ahorro-hero{% if ah.en_numeros_rojos %} en-rojo{% endif %}" aria-label="Resumen del mes">
     <div class="ah-cabeza">
         <div class="ah-titular">
@@ -97,8 +99,8 @@
     </div>
 
     {% if ah.destinos or ah.restas %}
-    <div class="ah-destinos">
-        <p class="ah-destinos-titulo">A dónde va lo que ahorráis</p>
+    <details class="ah-destinos">
+        <summary class="ah-destinos-titulo">A dónde va lo que ahorráis</summary>
         <ul class="ah-lista">
             {% for x in ah.destinos %}
             <li class="ah-fila">
@@ -126,35 +128,76 @@
         {% if ah.restas %}
         <p class="ah-nota">Lo que va en negativo está dentro de los gastos pero no lo paga ningún fondo: saldrá de alguno de los de arriba.</p>
         {% endif %}
-    </div>
+    </details>
     {% endif %}
 </section>
 
 
-<!-- ═══ 1 · LO QUE ENTRA ═══════════════════════════════════════════════════
-     El punto de partida y la proporción con la que se reparte «según
-     ingresos». El ingreso de cada uno se corrige aquí si este mes es otro. -->
-<section class="paso" id="paso-entra">
-    <div class="paso-head">
-        <div>
-            <span class="paso-num">1</span>
-            <span class="paso-titulo">Lo que entra en {{ d.mes_nombre }}</span>
-            <p class="paso-sub">Todo lo que entra este mes, persona a persona, alquileres incluidos. El peso de cada uno cuando algo se reparte «según ingresos» sale de lo que se reparte; si un ingreso se reparte o no se decide en el último paso.</p>
+<!-- ═══ EL MAPA ═══════════════════════════════════════════════════════════
+     Quién cobra, por qué cuentas pasa y dónde se queda corto. Debajo, lo que
+     falta por resolver, cada cosa con su botón. -->
+{% if mapa %}
+<section class="paso" id="mapa">
+    <h3 class="paso-titulo">El mapa del dinero</h3>
+    <p class="paso-sub">De quién cobra a cada cuenta. Cuanto más ancha la banda, más dinero pasa. Toca una cuenta para ver su detalle.</p>
+    <ul class="mapa-leyenda">
+        <li><i class="mp-gasto"></i>se gasta</li><li><i class="mp-pasa"></i>sigue a otra cuenta</li><li><i class="mp-queda"></i>se queda</li><li><i class="mp-falta"></i>falta</li>
+    </ul>
+    <div class="mapa" id="mapa-dibujo" role="group" aria-label="Mapa del dinero de {{ d.mes_nombre|lower }}"></div>
+    {{ mapa.dibujo|json_script:"mapa-datos" }}
+
+    {% if mapa.avisos %}
+    <div class="avisos">
+        <p class="paso-subtitulo">{% if solo_lectura %}Lo que quedó sin cuadrar{% else %}Para que cuadre{% endif %}</p>
+        {% for a in mapa.avisos %}
+        <div class="aviso-fila">
+            {% if a.tipo == 'falta' %}
+            <span>A <b>{{ a.cuenta.nombre }}</b> le faltan <b class="numero mal">{{ a.importe|euro:2 }}</b></span>
+            {% if not solo_lectura %}<button type="button" class="btn btn-secondary btn-mini" onclick="mandarDinero({origen:'{% if a.desde %}c{{ a.desde.id|unlocalize }}{% endif %}',destino:'{{ a.cuenta.id|unlocalize }}',modo:'cubrir'})">{% if a.desde %}Mandarlo desde {{ a.desde.nombre }}{% else %}Mandarle dinero{% endif %}</button>{% endif %}
+            {% elif a.tipo == 'sin_cobro' %}
+            <span>Los gastos personales de <b>{{ a.nombre }}</b> (<b class="numero mal">{{ a.importe|euro:2 }}</b>) no salen de ninguna cuenta</span>
+            {% if solo_lectura %}{% elif a.cuenta %}
+            <form method="post" data-en-vivo action="{% url 'finanzas:elegir_cuenta_nomina' %}">{% csrf_token %}<input type="hidden" name="usuario_id" value="{{ a.uid|unlocalize }}"><input type="hidden" name="fondo_id" value="{{ a.cuenta.id|unlocalize }}"><button type="submit" class="btn btn-secondary btn-mini">Que los pague {{ a.cuenta.nombre }}</button></form>
+            {% else %}<a href="#paso-entra" class="btn btn-secondary btn-mini">Elegir dónde cobra</a>{% endif %}
+            {% else %}
+            <span>Hay <b class="numero mal">{{ a.importe|euro:2 }}</b> de gastos de casa que no paga ninguna cuenta</span>
+            {% if not solo_lectura %}<a href="{% url 'finanzas:listar_fondos' %}" class="btn btn-secondary btn-mini">Asignarlos</a>{% endif %}
+            {% endif %}
         </div>
+        {% endfor %}
     </div>
-
-    {% if d.ingreso_base_hogar > 0 %}
-    <div class="peso-bar" role="img" aria-label="Peso de cada uno en el ingreso del hogar">
-        {% for dm in d.datos_miembros %}{% if dm.pct_ingreso > 0 %}
-        <span class="peso-seg" style="width:{{ dm.pct_ingreso|unlocalize }}%; --uc: {{ dm.miembro.user.id|color_usuario }};">
-            {% if dm.pct_ingreso > 12 %}{{ dm.miembro.user.first_name|default:dm.miembro.user.username }} · {{ dm.pct_ingreso|floatformat:1 }}%{% endif %}
-        </span>
-        {% endif %}{% endfor %}
-    </div>
+    {% else %}
+    <p class="todo-cuadra">✓ Todas las cuentas tienen lo que necesitan.</p>
     {% endif %}
+</section>
+{% endif %}
 
+
+<!-- ═══ QUÉ HAY QUE HACER ═══════════════════════════════════════════════ -->
+{% if mapa %}
+<section class="paso" id="paso-transferencias">
+    <h3 class="paso-titulo">Transferencias de {{ d.mes_nombre|lower }}</h3>
+    <p class="paso-sub">Lo que hay que mover en el banco, en este orden.</p>
+    <ol class="mover-lista">
+        {% for t in mapa.transferencias %}
+        <li style="--fc: {{ t.color }};">
+            <span class="mover-ruta"><b>{{ t.origen }}</b> <span aria-label="a">→</span> <b>{{ t.destino }}</b><small>{% if t.quien %}{{ t.quien }}{% if t.conceptos %} · {% endif %}{% endif %}{{ t.conceptos|join:" + " }}</small></span>
+            <span class="mover-importe numero">{{ t.importe|euro:2 }}</span>
+        </li>
+        {% empty %}
+        <li class="mover-nada">No hay que mover nada este mes.</li>
+        {% endfor %}
+    </ol>
+</section>
+{% endif %}
+
+
+<!-- ═══ QUIÉN COBRA Y DÓNDE ═════════════════════════════════════════════ -->
+<section class="paso" id="paso-entra">
+    <h3 class="paso-titulo">Quién cobra y en qué cuenta</h3>
+    <p class="paso-sub">De ahí salen los gastos personales de cada uno.</p>
     <div class="entra-lista">
-    {% for dm in d.datos_miembros %}
+    {% for c in donde_cobra %}{% with dm=c.dm %}
     <div class="entra-fila" style="--uc: {{ dm.miembro.user.id|color_usuario }};">
         <div class="entra-quien">
             <span class="persona-dot"></span>
@@ -165,15 +208,45 @@
         </div>
         <div class="entra-cifras">
             <span class="entra-importe">{{ dm.ingreso_total|default:dm.ingreso_base|euro:2 }}</span>
-            <span class="entra-pct">{{ dm.pct_ingreso|floatformat:2 }}% del reparto</span>
+            <span class="entra-pct">{{ dm.pct_ingreso|floatformat:0 }} % de lo que se reparte</span>
+        </div>
+        <div class="cobra-quien">Cobra en
+            {% if solo_lectura %}
+            <span>{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}su cuenta{% endif %}</span>
+            {% else %}
+            <form method="post" data-en-vivo action="{% url 'finanzas:elegir_cuenta_nomina' %}">
+                {% csrf_token %}<input type="hidden" name="usuario_id" value="{{ dm.miembro.user.id }}">
+                <select name="fondo_id" class="sel-sm" onchange="this.form.requestSubmit()" aria-label="Cuenta en la que cobra {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}">
+                    <option value="">— elige la cuenta —</option>
+                    {% for f in cuentas_de_cobro %}<option value="{{ f.id }}"{% if f.id == c.elegida %} selected{% endif %}>{{ f.nombre }}</option>{% endfor %}
+                </select>
+            </form>
+            {% endif %}
         </div>
         {% if dm.ajustes_mes or dm.extras_mes or dm.gastos_individuales > 0 or dm.fuera_reparto %}
         <div class="persona-chips">
             {% for aj in dm.ajustes_mes %}<span class="chip chip-ajuste" title="Previsto {{ aj.importe_base|euro:2 }}">{{ aj.fuente }}: {{ aj.importe_ajustado|euro:2 }} (previsto {{ aj.importe_base|euro:2 }})</span>{% endfor %}
             {% for ex in dm.extras_mes %}<span class="chip chip-extra">{{ ex.fuente }}: +{{ ex.importe|euro:2 }} extra</span>{% endfor %}
-            {% for fr in dm.fuera_reparto %}<a class="chip chip-aparte" href="#paso-aparte" title="Cuenta en lo que entra; no se reparte (se decide en el paso 4)">{{ fr.fuente }}: {{ fr.importe_mes|euro:2 }} · no se reparte</a>{% endfor %}
+            {% for fr in dm.fuera_reparto %}<a class="chip chip-aparte" href="#paso-aparte" title="Cuenta en lo que entra; no se reparte">{{ fr.fuente }}: {{ fr.importe_mes|euro:2 }} · no se reparte</a>{% endfor %}
             {% if dm.gastos_individuales > 0 %}<span class="chip chip-gasto">Gastos solo suyos: −{{ dm.gastos_individuales|euro:2 }}</span>{% endif %}
         </div>
+        {% endif %}
+        {% if c.fuentes %}
+        <details class="cobra-ingresos" data-persona="{{ dm.miembro.user.id }}"{% if c.otras %} open{% endif %}>
+            <summary>¿Algún ingreso llega a otra cuenta?</summary>
+            <p class="cobra-nota">Lo que llega a otra cuenta entra directo ahí y no pasa por las reglas de {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}.</p>
+            {% for f in c.fuentes %}
+            <form method="post" data-en-vivo action="{% url 'finanzas:elegir_cuenta_ingreso' f.id %}">
+                {% csrf_token %}<span>{{ f.nombre }}{% if not f.incluir_en_distribucion %} <span class="cobra-nota">· no se reparte</span>{% endif %}</span>
+                <select name="fondo_id" class="sel-sm" onchange="this.form.requestSubmit()" aria-label="Cuenta en la que se cobra {{ f.nombre }}">
+                    <option value="">{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}Su cuenta{% endif %}</option>
+                    {% for q in cuentas_de_cobro %}{% if q.id != c.elegida %}<option value="{{ q.id }}"{% if q.id == f.cuenta_id %} selected{% endif %}>{{ q.nombre }}</option>{% endif %}{% endfor %}
+                </select>
+            </form>
+            {% endfor %}
+        </details>
+        {% elif c.en_otras %}
+        <p class="cobra-nota">{% for x in c.en_otras %}{{ x.nombre }}: {{ x.importe|euro:2 }} en {{ x.cuenta }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
         {% endif %}
         {% if dm.fuentes or dm.fuera_reparto %}
         <button type="button" onclick="toggleEl('ajuste-{{ dm.miembro.user.id }}')" class="btn btn-secondary btn-mini entra-btn">Declarar ingreso del mes</button>
@@ -199,129 +272,95 @@
         </div>
         {% endif %}
     </div>
-    {% endfor %}
+    {% endwith %}{% endfor %}
     </div>
-    <div class="entra-total"><span>Total del hogar</span><span>{{ ah.ingreso|euro:2 }}</span></div>
-    {% if d.total_fuera_reparto_mes or d.total_fuera_reparto %}
-    <p class="entra-total-sub">{{ d.ingreso_base_hogar|euro:2 }} se reparten · {{ d.total_fuera_reparto_mes|default:d.total_fuera_reparto|euro:2 }} <a href="#paso-aparte">se quedan aparte</a></p>
+    {% if d.ingresos_a_decidir %}
+    <!-- La decisión va al final: el ingreso ya ha contado en lo que entra; aquí
+         se elige si se reparte con las reglas o se queda en la cuenta de quien
+         lo cobra. -->
+    <div class="paso-sub-bloque" id="paso-aparte">
+        <span class="paso-subtitulo">¿Se reparte o se queda aparte?</span>
+        <p class="paso-sub">Si se queda aparte, se guarda en la cuenta donde se cobra y no se manda a ningún otro sitio.</p>
+        <div class="aparte-lista">
+        {% for i in d.ingresos_a_decidir %}
+        <div class="aparte-fila{% if not i.en_reparto %} fuera{% endif %}" style="--uc: {{ i.uid|color_usuario }};">
+            <div class="aparte-quien">
+                <span class="persona-dot"></span>
+                <span class="aparte-nombre">{{ i.fuente }}</span>
+                <span class="aparte-sub">de {{ i.miembro }} · {{ i.importe_mes|euro:2 }} este mes</span>
+            </div>
+            {% if solo_lectura %}
+            <span class="chip {% if i.en_reparto %}chip-ok{% else %}chip-aparte{% endif %}">{% if i.en_reparto %}se repartió{% else %}se quedó aparte{% endif %}</span>
+            {% else %}
+            <form method="post" data-en-vivo action="{% url 'finanzas:decidir_reparto_ingreso' i.id %}" class="aparte-opciones" role="group" aria-label="¿Se reparte {{ i.fuente }}?">
+                {% csrf_token %}
+                <input type="hidden" name="mes" value="{{ d.mes }}">
+                <input type="hidden" name="anio" value="{{ d.anio }}">
+                <button type="submit" name="repartir" value="1" class="aparte-opt{% if i.en_reparto %} activa{% endif %}"{% if i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se reparte</button>
+                <button type="submit" name="repartir" value="0" class="aparte-opt{% if not i.en_reparto %} activa{% endif %}"{% if not i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se queda aparte</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        </div>
+    </div>
     {% endif %}
 </section>
 
 
-<!-- ═══ 2 · CÓMO SE REPARTE ═══════════════════════════════════════════════
-     Las reglas son lo único que se define aquí: cómo se reparte el dinero que
-     entra. Los fondos (y qué gastos cubre cada uno) se definen en Gestión. -->
+<!-- ═══ CÓMO SE MUEVE ═══════════════════════════════════════════════════
+     Reglas y movimientos son lo mismo para quien lo lee: dinero que va de un
+     sitio a otro. Se enseñan igual y se crean con el mismo botón. -->
 <section class="paso" id="paso-reparte">
     <div class="paso-head">
         <div>
-            <span class="paso-num">2</span>
-            <span class="paso-titulo">Cómo se reparte</span>
-            <p class="paso-sub">Las reglas se aplican en orden, de arriba abajo, sobre lo que le queda a cada uno. Debajo de cada regla ves lo que mueve este mes.</p>
+            <h3 class="paso-titulo">Cómo se mueve el dinero</h3>
+            <p class="paso-sub">{% if solo_lectura %}Tal y como se aplicó en {{ d.mes_nombre|lower }}. Para cambiarlo, ve a {{ mes_hoy_nombre|lower }}.{% else %}Se repite solo cada mes. Cada cuenta paga primero sus gastos y manda lo demás.{% endif %}</p>
         </div>
-        {% if not solo_lectura %}<button onclick="abrirModalRegla()" class="btn btn-primary btn-mini">＋ Nueva regla</button>{% endif %}
+        {% if not solo_lectura %}<button type="button" onclick="mandarDinero({})" class="btn btn-primary btn-mini">＋ Mandar dinero</button>{% endif %}
     </div>
 
-    <!-- Lo primero de todo: dónde cobra cada uno y lo que se queda allí para
-         los gastos de esa cuenta. Las reglas reparten lo que sobra. -->
-    <div class="cobra-lista">
-    {% for c in donde_cobra %}{% with dm=c.dm %}
-    <div class="cobra-fila" style="--uc: {{ dm.miembro.user.id|color_usuario }};">
-        <div class="cobra-quien">
-            <span class="persona-dot"></span>
-            <strong>{{ dm.miembro.user.first_name|default:dm.miembro.user.username }}</strong> cobra en
-            {% if solo_lectura %}
-            <span>{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}su cuenta{% endif %}</span>
-            {% elif c.opciones %}
-            <form method="post" action="{% url 'finanzas:elegir_cuenta_nomina' %}">
-                {% csrf_token %}<input type="hidden" name="usuario_id" value="{{ dm.miembro.user.id }}">
-                <select name="fondo_id" class="sel-sm" onchange="this.form.submit()" aria-label="Cuenta en la que cobra {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}">
-                    <option value="">— elige la cuenta —</option>
-                    {% for f in c.opciones %}<option value="{{ f.id }}"{% if f.id == c.elegida %} selected{% endif %}>{{ f.nombre }}</option>{% endfor %}
-                </select>
-            </form>
-            {% else %}
-            <span class="cobra-nota">ninguna cuenta suya: ponle una como propietario en <a href="{% url 'finanzas:listar_fondos' %}">Fondos</a>.</span>
-            {% endif %}
-        </div>
-        <div class="cobra-cuentas">
-            <span>Cobra <b class="numero">{{ dm.ingreso_base|euro:2 }}</b></span>
-            <span>{% if dm.cuenta %}Primero se quedan ahí{% else %}Primero aparta{% endif %} <b class="numero cobra-gasto">{{ dm.gastos_en_cuenta|euro:2 }}</b> {% if dm.cuenta %}para los gastos de esa cuenta{% else %}para sus gastos{% endif %}</span>
-            {% if dm.ingreso_otras %}<span>Llega a otras cuentas <b class="numero">{{ dm.ingreso_otras|euro:2 }}</b></span>{% endif %}
-            <span>Reparte <b class="numero">{{ c.reparte|euro:2 }}</b></span>
-        </div>
-        {% if c.fuentes %}
-        <details class="cobra-ingresos"{% if c.otras %} open{% endif %}>
-            <summary>¿Algún ingreso llega a otra cuenta?</summary>
-            <p class="cobra-nota">Lo que llega a otra cuenta entra directo ahí y no pasa por las reglas de {{ dm.miembro.user.first_name|default:dm.miembro.user.username }}.</p>
-            {% for f in c.fuentes %}
-            <form method="post" action="{% url 'finanzas:elegir_cuenta_ingreso' f.id %}">
-                {% csrf_token %}<span>{{ f.nombre }}{% if not f.incluir_en_distribucion %} <span class="cobra-nota">· no se reparte</span>{% endif %}</span>
-                <select name="fondo_id" class="sel-sm" onchange="this.form.submit()" aria-label="Cuenta en la que se cobra {{ f.nombre }}">
-                    <option value="">{% if dm.cuenta %}{{ dm.cuenta.nombre }}{% else %}Su cuenta{% endif %}</option>
-                    {% for q in cuentas_de_cobro %}{% if q.id != c.elegida %}<option value="{{ q.id }}"{% if q.id == f.cuenta_id %} selected{% endif %}>{{ q.nombre }}</option>{% endif %}{% endfor %}
-                </select>
-            </form>
-            {% endfor %}
-        </details>
-        {% elif dm.cobra_fuera %}
-        <p class="cobra-nota">{% for x in dm.cobra_fuera %}{{ x.nombre }}: {{ x.importe|euro:2 }} en {{ x.cuenta }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
-        {% endif %}
-    </div>
-    {% endwith %}{% endfor %}
-    </div>
-
-    {% if solo_lectura %}
-    <p class="reglas-orden-hint">Las reglas tal y como se aplicaron en {{ d.mes_nombre|lower }}. Para cambiarlas, ve a {{ mes_hoy_nombre|lower }}.</p>
-    {% elif reglas %}
-    <p class="reglas-orden-hint">Arrastra <svg class="icon icon-dots"><use href="#i-grip"/></svg> para cambiar el orden.</p>
-    {% endif %}
+    {% if reglas %}<p class="grupo-titulo">Primero, lo que cobra cada uno{% if not solo_lectura and reglas|length > 1 %} <small>· arrastra <svg class="icon icon-dots"><use href="#i-grip"/></svg> para cambiar el orden</small>{% endif %}</p>{% endif %}
     <div id="reglas-lista" data-reordenar-url="{% url 'finanzas:reordenar_reglas' %}">
     {% for regla in reglas %}
-    <div class="regla-pill{% if not regla.aplica_este_mes %} regla-fuera{% endif %}" data-regla-id="{{ regla.id }}" style="border-left-color: {{ regla.color }};">
-        {% if not solo_lectura %}<span class="regla-drag-handle" title="Arrastrar para reordenar"><svg class="icon icon-dots"><use href="#i-grip"/></svg></span>{% endif %}
-        <span class="regla-orden">{{ forloop.counter }}</span>
+    <div class="regla-pill{% if not regla.aplica_este_mes %} regla-fuera{% endif %}" data-regla-id="{{ regla.id|unlocalize }}" style="border-left-color: {{ regla.color }};">
+        {% if not solo_lectura and reglas|length > 1 %}<span class="regla-drag-handle" title="Arrastrar para reordenar"><svg class="icon icon-dots"><use href="#i-grip"/></svg></span>{% endif %}
         <div class="regla-pill-info">
-            <div class="regla-pill-nombre">{{ regla.nombre }}</div>
-            <div class="regla-pill-sub">
-                {% if regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% if regla.cuenta_origen %}, desde {{ regla.cuenta_origen }}{% endif %}{% else %}Hogar{% endif %}
-                · {% if regla.tipo_regla == 'porcentaje' %}{{ regla.porcentaje }}% del libre{% elif regla.tipo_regla == 'cubrir_fondo' %}{% if regla.usuario %}su parte de lo que necesita el fondo{% else %}lo que necesita el fondo{% endif %}, según ingresos del mes{% elif regla.tipo_regla == 'resto' %}todo lo que quede libre{% else %}€{{ regla.importe_fijo }}/mes{% endif %}
-                {% if regla.fondo %} → {{ regla.fondo.nombre }}{% else %} → sin fondo{% endif %}
-                {% if regla.solo_mes %} · solo {{ regla.get_solo_mes_display|lower }}{% endif %}
-            </div>
+            <div class="regla-pill-nombre">{% if regla.cuenta_origen %}{{ regla.cuenta_origen }}{% elif regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% else %}Entre todos{% endif %} → {% if regla.fondo %}{{ regla.fondo.nombre }}{% else %}sin cuenta{% endif %}</div>
+            <div class="regla-pill-sub">{% if regla.tipo_regla == 'porcentaje' %}{% if regla.porcentaje == 100 %}todo lo que sobre{% else %}{{ regla.porcentaje|floatformat:"-2" }} % de lo que sobre{% endif %}{% elif regla.tipo_regla == 'cubrir_fondo' %}{% if regla.usuario %}su parte de lo que necesita{% else %}lo que necesita{% endif %}, según lo que gana cada uno{% elif regla.tipo_regla == 'resto' %}todo lo que sobre{% else %}{{ regla.importe_fijo|euro:2 }} al mes{% endif %}{% if regla.solo_mes %} · solo {{ regla.get_solo_mes_display|lower }}{% endif %} · {{ regla.nombre }}</div>
             {% if regla.este_mes %}
             <div class="regla-mueve">
                 {% for m in regla.este_mes %}<span class="mueve-chip" style="--uc: {{ m.uid|color_usuario }};"><span class="dot-uc"></span>{{ m.nombre }} {{ m.importe|euro:2 }}</span>{% endfor %}
-                {% if regla.tipo_regla == 'cubrir_fondo' %}<a href="#calculo-{{ regla.fondo_id }}" class="mueve-link">Ver cálculo</a>{% endif %}
+                {% if regla.tipo_regla == 'cubrir_fondo' %}<a href="#calculo-{{ regla.fondo_id|unlocalize }}" class="mueve-link">Ver cálculo</a>{% endif %}
             </div>
-            {% elif not regla.aplica_este_mes %}
-            <div class="regla-mueve regla-mueve-nada">No aplica en {{ d.mes_nombre|lower }}.</div>
             {% else %}
-            <div class="regla-mueve regla-mueve-nada">Este mes no mueve nada.</div>
+            <div class="regla-mueve regla-mueve-nada">{% if regla.aplica_este_mes %}Este mes no mueve nada.{% else %}No aplica en {{ d.mes_nombre|lower }}.{% endif %}</div>
             {% endif %}
         </div>
         {% if not solo_lectura %}
-        <div style="display:flex; gap:6px;">
-            <button onclick="editarRegla({{ regla.id }},'{{ regla.nombre|escapejs }}','{{ regla.tipo_regla }}','{{ regla.porcentaje }}','{{ regla.importe_fijo }}','{{ regla.fondo_id|default:"" }}','{{ regla.usuario_id|default:"" }}','{{ regla.color }}','{{ regla.solo_mes|default:"" }}')" class="r-btn" title="Editar"><svg class="icon"><use href="#i-edit"/></svg></button>
-            <form method="post" action="{% url 'finanzas:eliminar_regla' regla.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
+        <div class="regla-botones">
+            <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarRegla(this)"
+                data-id="{{ regla.id|unlocalize }}" data-nombre="{{ regla.nombre }}" data-origen="{% if regla.usuario_id %}p{{ regla.usuario_id|unlocalize }}{% else %}todos{% endif %}" data-quien="{% if regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% endif %}"
+                data-destino="{{ regla.fondo_id|default:''|unlocalize }}" data-modo="{% if regla.tipo_regla == 'cubrir_fondo' %}cubrir{% else %}{{ regla.tipo_regla }}{% endif %}"
+                data-importe="{{ regla.importe_fijo|unlocalize }}" data-porcentaje="{{ regla.porcentaje|unlocalize }}" data-color="{{ regla.color }}" data-mes="{{ regla.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+            <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_regla' regla.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
         </div>
         {% endif %}
     </div>
-    {% empty %}
-    <p class="empty-msg">Sin reglas todavía: todo el dinero se queda como libre. Crea la primera con “＋ Nueva regla”.</p>
     {% endfor %}
     </div>
 
     {% for c in d.calculos_cubrir %}
     <!-- La prueba del reparto según ingresos: la cuenta entera, a la vista,
          para que cualquiera pueda comprobar que es proporcional. -->
-    <div class="calculo" id="calculo-{{ c.fondo.id }}" style="--fc: {{ c.fondo.color }};">
-        <div class="calculo-head">
+    <details class="calculo" id="calculo-{{ c.fondo.id }}" style="--fc: {{ c.fondo.color }};">
+        <summary class="calculo-head">
             <span class="calculo-icono" aria-hidden="true">÷</span>
             <div>
                 <div class="calculo-titulo">Así se reparte {{ c.fondo.nombre }}</div>
                 <div class="calculo-sub">Cada uno pone en proporción a lo que ingresa en {{ d.mes_nombre|lower }}.</div>
             </div>
-        </div>
+        </summary>
 
         <ol class="calculo-pasos">
             <li>
@@ -375,81 +414,69 @@
         {% for f in c.filas %}{% if f.de_mas > 0 %}
         <p class="calculo-nota">{{ f.nombre }} pone {{ f.de_mas|euro:2 }} más de lo que le toca por otras reglas que mandan dinero a {{ c.fondo.nombre }}.</p>
         {% endif %}{% endfor %}
-    </div>
+    </details>
     {% endfor %}
 
-    <!-- Movimientos entre fondos (cascada) -->
-    <div class="paso-sub-bloque">
-        <div class="paso-head">
-            <div>
-                <span class="paso-subtitulo">Y de una cuenta a otra</span>
-                <p class="paso-sub">Cuando el dinero ya ha llegado a una cuenta: qué parte sigue hacia otra. Puede ser todo lo que sobre, un porcentaje o lo justo para los gastos de la otra.</p>
-            </div>
-            {% if fondos and not solo_lectura %}
-            <button onclick="abrirModalSubsobre()" class="btn btn-secondary btn-mini">＋ Nuevo movimiento</button>
-            {% endif %}
+
+    {% if hay_movimientos %}<p class="grupo-titulo">Después, de cuenta a cuenta</p>{% endif %}
+    {% for fa in d.fondos_aportaciones %}{% for ss in fa.subsobres %}
+    <div class="regla-pill" style="border-left-color: {{ fa.fondo.color }};">
+        <div class="regla-pill-info">
+            <div class="regla-pill-nombre">{{ fa.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva en la misma cuenta{% endif %}</div>
+            <div class="regla-pill-sub">
+                {% if ss.calculo %}<span class="cascada-auto">{% if ss.calculo == 'resto' %}todo lo que sobra{% elif ss.calculo == 'porcentaje' %}{{ ss.porcentaje|floatformat:"-2" }} % de lo que sobra{% else %}lo que necesita{% endif %}</span>
+                {% elif ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.bloque_display }}</span>
+                {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Edítalo si quieres que siga a un bloque.">fijo</span>{% endif %}
+                {{ ss.nombre }}{% if ss.solo_mes %} · solo {{ ss.solo_mes_display|lower }}{% endif %}</div>
         </div>
-        {% for fa in d.fondos_aportaciones %}
-            {% for ss in fa.subsobres %}
-            <div class="cascada-row">
-                <div class="cascada-info">
-                    <span class="cascada-nombre">{{ ss.nombre }}</span>
-                    <span class="cascada-ruta">{{ fa.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva dentro del fondo{% endif %}{% if ss.solo_mes %} · solo {{ ss.solo_mes_display }}{% endif %}</span>
-                </div>
-                <div class="cascada-acciones">
-                    {% comment %}Decir de dónde sale la cifra es lo que evita mirarla
-                       dos veces: una que se actualiza sola y una tecleada se leen
-                       igual y no son lo mismo.{% endcomment %}
-                    {% if ss.calculo %}<span class="cascada-auto">{% if ss.calculo == 'resto' %}todo lo que sobra{% elif ss.calculo == 'porcentaje' %}{{ ss.porcentaje|floatformat:"-2" }} % de lo que sobra{% else %}lo que necesita{% endif %}</span>
-                    {% elif ss.bloque %}<span class="cascada-auto" title="Sigue al presupuesto: se actualiza solo al añadir o cambiar gastos de ese bloque.">= {{ ss.bloque_display }}</span>
-                    {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Edítalo si quieres que siga a un bloque.">fijo</span>{% endif %}
-                    <span class="cascada-importe">{{ ss.importe|euro:2 }}</span>
-                    {% if not solo_lectura %}<button type="button" class="r-btn" title="Editar" onclick="editarMovimiento(this)"
-                        data-id="{{ ss.id }}" data-nombre="{{ ss.nombre }}" data-origen="{{ fa.fondo.id }}" data-destino="{{ ss.fondo_destino.id|default:'' }}"
-                        data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
-                        data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
-                    <form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>{% endif %}
-                </div>
-            </div>
-            {% endfor %}
-        {% endfor %}
+        <span class="mover-importe numero">{{ ss.importe|euro:2 }}</span>
+        {% if not solo_lectura %}<div class="regla-botones">
+            <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
+                data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ fa.fondo.id|unlocalize }}" data-destino="{{ ss.fondo_destino.id|default:''|unlocalize }}"
+                data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
+                data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+            <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
+        </div>{% endif %}
+    </div>
+    {% endfor %}{% endfor %}
+    {% if movimientos_parados %}
+    <details class="parados">
+        <summary>{{ movimientos_parados|length }} que este mes no mueve{{ movimientos_parados|pluralize:"n" }} nada</summary>
         {% for ss in movimientos_parados %}
-        <div class="cascada-row regla-fuera">
-            <div class="cascada-info">
-                <span class="cascada-nombre">{{ ss.nombre }}</span>
-                <span class="cascada-ruta">{{ ss.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva dentro del fondo{% endif %} · {% if ss.solo_mes and ss.solo_mes != d.mes %}solo {{ ss.get_solo_mes_display|lower }}{% else %}este mes no mueve nada{% endif %}</span>
+        <div class="regla-pill regla-fuera" style="border-left-color: {{ ss.fondo.color }};">
+            <div class="regla-pill-info">
+                <div class="regla-pill-nombre">{{ ss.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva en la misma cuenta{% endif %}</div>
+                <div class="regla-pill-sub">{% if ss.solo_mes and ss.solo_mes != d.mes %}solo {{ ss.get_solo_mes_display|lower }}{% else %}este mes no mueve nada{% endif %}{% if ss.calculo %} · {{ ss.get_calculo_display|lower }}{% endif %} · {{ ss.nombre }}</div>
             </div>
-            <div class="cascada-acciones">
-                {% if ss.calculo %}<span class="cascada-auto">{{ ss.get_calculo_display|lower }}</span>{% endif %}
-                <button type="button" class="r-btn" title="Editar" onclick="editarMovimiento(this)"
-                    data-id="{{ ss.id }}" data-nombre="{{ ss.nombre }}" data-origen="{{ ss.fondo_id }}" data-destino="{{ ss.fondo_destino_id|default:'' }}"
+            <div class="regla-botones">
+                <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
+                    data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ ss.fondo_id|unlocalize }}" data-destino="{{ ss.fondo_destino_id|default:''|unlocalize }}"
                     data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}"
                     data-importe="{{ ss.importe_manual|default:0|unlocalize }}" data-porcentaje="{{ ss.porcentaje|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
-                <form method="post" action="{% url 'finanzas:eliminar_subsobres' ss.id %}" style="margin:0;">{% csrf_token %}<button type="submit" class="r-btn" title="Eliminar" onclick="return confirm('¿Eliminar?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
+                <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
             </div>
         </div>
         {% endfor %}
-    </div>
+    </details>
+    {% endif %}
+    {% if not reglas and not hay_movimientos %}
+    <p class="empty-msg">Todavía no se mueve nada: el dinero se queda donde se cobra. Empieza con «＋ Mandar dinero».</p>
+    {% endif %}
 </section>
 
 
-<!-- ═══ 3 · CÓMO QUEDA CADA FONDO ═════════════════════════════════════════
-     Resultado, no formulario: lo que entra, lo que paga y lo que sobra. -->
+<!-- ═══ CADA CUENTA ═════════════════════════════════════════════════════
+     Una línea por cuenta; lo demás, al abrirla. -->
 <section class="paso" id="paso-fondos">
-    <div class="paso-head">
-        <div>
-            <span class="paso-num">3</span>
-            <span class="paso-titulo">El recorrido del dinero, cuenta a cuenta</span>
-            <p class="paso-sub">En el orden en que pasa: de dónde le llega a cada cuenta, qué paga, a dónde manda y qué le queda en {{ d.mes_nombre|lower }}. Para cambiar qué gastos paga cada una, ve a <a href="{% url 'finanzas:listar_fondos' %}">Gestión → Fondos</a>.</p>
-        </div>
-    </div>
-    <div class="fondos-estado">
+    <h3 class="paso-titulo">Cada cuenta, al detalle</h3>
+    <p class="paso-sub">Ábrela para ver qué le llega y qué paga. Los gastos de cada una se eligen en <a href="{% url 'finanzas:listar_fondos' %}">Fondos</a>.</p>
+    <div class="cuentas">
     {% for fa in d.fondos_aportaciones %}{% if fa.total_aportacion_base or fa.gastos_cubiertos or fa.total_cascada_saliente %}
-    <div class="fondo-estado" style="--fc: {{ fa.fondo.color }};">
-        <div class="fondo-estado-head">
-            <span class="fondo-estado-nombre">{{ fa.fondo.nombre }}</span>
-            {% if fa.cobra %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fa.cobra }}</span>{% else %}<span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'comun' %}Común{% elif fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>{% endif %}
-        </div>
+    <details class="cuenta" id="cuenta-{{ fa.fondo.id|unlocalize }}" style="--fc: {{ fa.fondo.color }};">
+        <summary>
+            <span class="cuenta-nombre">{{ fa.fondo.nombre }}{% if fa.cobra %} <span class="tag-tipo tag-cobra">Aquí cobra {{ fa.cobra }}</span>{% elif fa.fondo.tipo_fondo != 'comun' %} <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>{% endif %}</span>
+            {% with q=fa.queda|default_if_none:fa.total_aportacion_neta %}<span class="cuenta-queda numero {% if q < 0 %}mal{% endif %}">{% if q < 0 %}faltan {{ q|absoluto|euro:2 }}{% else %}quedan {{ q|euro:2 }}{% endif %}</span>{% endwith %}
+        </summary>
         <div class="fondo-estado-filas">
             <div class="fe-fila fe-grupo"><span>Entra</span><span class="fe-val" style="color:var(--success);">+{{ fa.total_aportacion_base|euro:2 }}</span></div>
             {% for e in fa.entradas %}
@@ -497,9 +524,9 @@
         {% elif pv %}
         <p class="fe-saldo-nota">Apunta su saldo en <a href="{% url 'finanzas:vista_evolucion' %}">Evolución</a> para ver cómo queda.</p>
         {% endif %}{% endwith %}
-    </div>
+    </details>
     {% endif %}{% empty %}
-    <p class="empty-msg">Sin fondos definidos. Créalos en <a href="{% url 'finanzas:listar_fondos' %}">Gestión → Fondos</a>.</p>
+    <p class="empty-msg">Sin cuentas todavía. Créalas en <a href="{% url 'finanzas:listar_fondos' %}">Fondos</a>.</p>
     {% endfor %}
     </div>
 
@@ -512,225 +539,58 @@
     </details>
     {% endif %}
 </section>
-
-
-<!-- ═══ 4 · QUÉ TRANSFIERE CADA UNO ═══════════════════════════════════════
-     Lo accionable: cada persona ve sus transferencias, juntas por cuenta. -->
-<section class="paso" id="paso-transferencias">
-    <div class="paso-head">
-        <div>
-            <span class="paso-num">4</span>
-            <span class="paso-titulo">Qué transfiere cada uno en {{ d.mes_nombre|lower }}</span>
-            <p class="paso-sub">Las transferencias que hay que hacer para que el reparto sea real. Si dos reglas van a la misma cuenta, salen juntas.</p>
-        </div>
-    </div>
-
-    <div class="persona-grid">
-    {% for dm in d.datos_miembros %}
-    <div class="persona-card glass-panel glass-panel--accent" style="--uc: {{ dm.miembro.user.id|color_usuario }}; --accent: {{ dm.miembro.user.id|color_usuario }};">
-        <div class="persona-top">
-            <div class="persona-id">
-                <span class="persona-dot"></span>
-                <span class="persona-nombre">{{ dm.miembro.user.first_name|default:dm.miembro.user.username }}</span>
-            </div>
-            <div class="persona-libre">
-                <span class="persona-libre-lbl">Transfiere</span>
-                <span class="persona-libre-val" style="color:var(--uc);">{{ dm.aportaciones_total|euro:2 }}</span>
-            </div>
-        </div>
-
-        {% if dm.ingreso_base > 0 %}
-        <div class="persona-bar" title="Gastos de su cuenta · transferencias · le queda">
-            {% with g=dm.gastos_en_cuenta|pct_de:dm.ingreso_base a=dm.aportaciones_total|pct_de:dm.ingreso_base l=dm.libre_base|pct_de:dm.ingreso_base %}
-            {% if g > 0 %}<span class="pbar-seg" style="width:{{ g|unlocalize }}%; background:var(--danger);"></span>{% endif %}
-            {% if a > 0 %}<span class="pbar-seg" style="width:{{ a|unlocalize }}%; background:var(--uc);"></span>{% endif %}
-            {% if l > 0 %}<span class="pbar-seg" style="width:{{ l|unlocalize }}%; background:var(--success);"></span>{% endif %}
-            {% endwith %}
-        </div>
-        {% endif %}
-
-        <div class="transfer-lista">
-        {% for t in dm.transferencias %}
-        <div class="transfer-card" style="border-left-color: {{ t.color }};">
-            <div class="transfer-left">
-                <div class="transfer-destino">→ {{ t.destino }}</div>
-                {% if t.cuenta %}<div class="transfer-cuenta">{{ t.cuenta }}</div>{% endif %}
-                <div class="transfer-sub">{{ t.conceptos|join:" + " }}</div>
-            </div>
-            <div class="transfer-importe" style="color:{{ t.color }};">{{ t.importe|euro:2 }}</div>
-        </div>
-        {% empty %}
-        <p class="empty-msg">No tiene que transferir nada este mes.</p>
-        {% endfor %}
-        </div>
-
-        <div class="persona-rows">
-            <div class="resumen-row"><span class="rl">Ingreso de {{ d.mes_nombre|lower }}</span><span style="color:var(--success);">+{{ dm.ingreso_base|euro:2 }}</span></div>
-            {% if dm.recibido %}<div class="resumen-row"><span class="rl">Le llega de otros</span><span style="color:var(--success);">+{{ dm.recibido|euro:2 }}</span></div>{% endif %}
-            {% if dm.gastos_en_cuenta > 0 %}<div class="resumen-row"><span class="rl">{% if dm.cuenta %}Gastos que paga {{ dm.cuenta.nombre }}{% else %}Gastos solo suyos{% endif %}</span><span style="color:var(--danger);">−{{ dm.gastos_en_cuenta|euro:2 }}</span></div>{% endif %}
-            <div class="resumen-row"><span class="rl">Transferencias</span><span style="color:var(--uc);">−{{ dm.aportaciones_total|euro:2 }}</span></div>
-            {% if dm.ingreso_fuera %}<div class="resumen-row"><span class="rl">No se reparte ({% for fr in dm.fuera_reparto %}{{ fr.fuente }}{% if not forloop.last %}, {% endif %}{% endfor %})</span><span style="color:var(--success);">+{{ dm.ingreso_fuera|euro:2 }}</span></div>{% endif %}
-            {% for x in dm.cobra_fuera %}<div class="resumen-row"><span class="rl">{{ x.nombre }}, cobrado en {{ x.cuenta }}</span><span>−{{ x.importe|euro:2 }}</span></div>{% endfor %}
-            <div class="resumen-row resumen-total"><span class="rl">Le queda en su cuenta</span><span style="color:{% if dm.queda_en_cuenta >= 0 %}var(--success){% else %}var(--danger){% endif %};">{{ dm.queda_en_cuenta|euro:2 }}</span></div>
-        </div>
-    </div>
-    {% endfor %}
-    </div>
-
-    {% if d.transferencias_cascada %}
-    <div class="paso-sub-bloque">
-        <span class="paso-subtitulo">Entre cuentas</span>
-        <p class="paso-sub">Una vez llegue el dinero, y en este orden:</p>
-        <div class="transfer-lista" style="margin-top:10px;">
-        {% for tc in d.transferencias_cascada %}
-        <div class="transfer-card" style="border-left-color: {{ tc.color }};">
-            <div class="transfer-left">
-                <div class="transfer-destino">{{ tc.origen }} → {{ tc.destino }}</div>
-                <div class="transfer-sub">{{ tc.nombre }}</div>
-            </div>
-            <div class="transfer-importe" style="color:{{ tc.color }};">{{ tc.importe|euro:2 }}</div>
-        </div>
-        {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-    {% if d.ingresos_a_decidir %}
-    <!-- La decisión va al final: el ingreso ya ha contado en lo que entra; aquí
-         se elige si se reparte con las reglas o se queda en la cuenta de quien
-         lo cobra. -->
-    <div class="paso-sub-bloque" id="paso-aparte">
-        <span class="paso-subtitulo">¿Se reparte o se queda aparte?</span>
-        <p class="paso-sub">Estos ingresos cuentan siempre en lo que entra. Si se reparten, pasan por las reglas y cambian el peso de cada uno; si no, se quedan en la cuenta de quien los cobra.</p>
-        <div class="aparte-lista">
-        {% for i in d.ingresos_a_decidir %}
-        <div class="aparte-fila{% if not i.en_reparto %} fuera{% endif %}" style="--uc: {{ i.uid|color_usuario }};">
-            <div class="aparte-quien">
-                <span class="persona-dot"></span>
-                <span class="aparte-nombre">{{ i.fuente }}</span>
-                <span class="aparte-sub">de {{ i.miembro }} · {{ i.importe_mes|euro:2 }} este mes</span>
-            </div>
-            {% if solo_lectura %}
-            <span class="chip {% if i.en_reparto %}chip-ok{% else %}chip-aparte{% endif %}">{% if i.en_reparto %}se repartió{% else %}se quedó aparte{% endif %}</span>
-            {% else %}
-            <form method="post" action="{% url 'finanzas:decidir_reparto_ingreso' i.id %}" class="aparte-opciones" role="group" aria-label="¿Se reparte {{ i.fuente }}?">
-                {% csrf_token %}
-                <input type="hidden" name="mes" value="{{ d.mes }}">
-                <input type="hidden" name="anio" value="{{ d.anio }}">
-                <button type="submit" name="repartir" value="1" class="aparte-opt{% if i.en_reparto %} activa{% endif %}"{% if i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se reparte</button>
-                <button type="submit" name="repartir" value="0" class="aparte-opt{% if not i.en_reparto %} activa{% endif %}"{% if not i.en_reparto %} aria-pressed="true" disabled{% endif %}>Se queda aparte</button>
-            </form>
-            {% endif %}
-        </div>
-        {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-</section>
+</div><!-- /reparto-vivo -->
 
 </div><!-- /panel -->
 
 
 
-<!-- ===== MODAL REGLA (crear/editar) ===== -->
-<div id="modal-regla" class="modal-overlay">
-    <div class="modal-box glass-panel">
-        <h2 id="modal-regla-titulo">Nueva regla</h2>
-        <form method="post" id="form-regla" action="{% url 'finanzas:crear_regla' %}">
-            {% csrf_token %}
-            <div class="fg"><label>Nombre</label><input type="text" name="nombre" id="regla-nombre" required></div>
-            <div class="fg">
-                <label>Tipo</label>
-                <div class="tipo-grid">
-                    <button type="button" id="btn-pct" class="tipo-opt active" onclick="setTipoR('porcentaje')"><strong>% del libre</strong><span>Un porcentaje de lo que le queda</span></button>
-                    <button type="button" id="btn-fijo" class="tipo-opt" onclick="setTipoR('fijo')"><strong>€ fijo</strong><span>La misma cifra cada mes</span></button>
-                    <button type="button" id="btn-cubrir_fondo" class="tipo-opt" onclick="setTipoR('cubrir_fondo')"><strong>Cubrir fondo</strong><span>Lo que necesita, según ingresos</span></button>
-                    <button type="button" id="btn-resto" class="tipo-opt" onclick="setTipoR('resto')"><strong>Todo el resto</strong><span>Lo que quede libre</span></button>
-                </div>
-                <p id="ayuda-cubrir_fondo" class="fg-nota" style="display:none;">Pone lo que el fondo necesita este mes: sus gastos asignados más lo que sale de él en movimientos. Cada uno aporta en proporción a lo que ingresa ese mes (lo declarado; si no hay nada, lo previsto). Con «Hogar» se reparte entre todos; con una persona, pone solo su parte.</p>
-                <p id="ayuda-resto" class="fg-nota" style="display:none;">Cada uno manda al fondo todo lo que le queda libre tras las reglas anteriores. Ponla la última.</p>
-                <input type="hidden" name="tipo_regla" id="tipo_regla_input" value="porcentaje">
-            </div>
-            <div id="campo-pct" class="fg"><label>Porcentaje (%)</label><input type="number" name="porcentaje" id="regla-pct" step="0.01" min="0" max="100" value="0"></div>
-            <div id="campo-fijo" class="fg" style="display:none;"><label>Importe (€/mes)</label><input type="number" name="importe_fijo" id="regla-imp" step="0.01" min="0" value="0"></div>
-            <div class="fg"><label>Fondo destino</label><select name="fondo_id" id="regla-fondo"><option value="">— Sin asignación —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
-            <div class="fg"><label>Aplicar a</label><select name="usuario_id" id="regla-usuario"><option value="">Hogar</option>{% for m in miembros %}<option value="{{ m.user.id }}">{{ m.user.first_name|default:m.user.username }}</option>{% endfor %}</select></div>
-            <div class="fg">
-                <label>¿Cuándo aplica?</label>
-                <select name="solo_mes" id="regla-solo-mes">
-                    <option value="">Todos los meses</option>
-                    {% for num, nombre in meses %}<option value="{{ num }}">Solo {{ nombre }}</option>{% endfor %}
-                </select>
-            </div>
-            <div class="fg">
-                <label>Color</label>
-                <div class="color-row" id="regla-color-row">
-                    <button type="button" class="cdot active" style="background:#2f6fe0;" onclick="selC(this,'#2f6fe0','regla')"></button>
-                    <button type="button" class="cdot" style="background:#12998a;" onclick="selC(this,'#12998a','regla')"></button>
-                    <button type="button" class="cdot" style="background:#7a5be0;" onclick="selC(this,'#7a5be0','regla')"></button>
-                    <button type="button" class="cdot" style="background:#cf4a86;" onclick="selC(this,'#cf4a86','regla')"></button>
-                    <button type="button" class="cdot" style="background:#c4850c;" onclick="selC(this,'#c4850c','regla')"></button>
-                </div>
-                <input type="hidden" name="color" id="color-regla" value="#2f6fe0">
-            </div>
-            <div class="modal-actions">
-                <button type="button" onclick="cerrar('modal-regla')" class="btn btn-secondary">Cancelar</button>
-                <button type="submit" class="btn btn-primary" id="btn-regla-submit">Crear regla</button>
-            </div>
-        </form>
-    </div>
-</div>
+<div id="aviso-vivo" role="status" aria-live="polite"></div>
 
-<!-- ===== MODAL SUBSOBRE ===== -->
-<div id="modal-subsobre" class="modal-overlay">
-    <div class="modal-box glass-panel">
-        <h2 id="ss-titulo">De una cuenta a otra</h2>
-        <form method="post" id="form-subsobre" action="" onsubmit="return prepararSubsobre();">
+<!-- ===== MANDAR DINERO: crear o cambiar, venga de una persona o de una cuenta ===== -->
+<div id="modal-dinero" class="modal-overlay">
+    <div class="modal-box glass-panel" role="dialog" aria-modal="true" aria-labelledby="dn-titulo">
+        <h2 id="dn-titulo">Mandar dinero</h2>
+        <form method="post" id="form-dinero" data-en-vivo action="">
             {% csrf_token %}
+            <input type="hidden" name="color" id="dn-color" value="#2f6fe0">
+            <input type="hidden" name="usuario_id"><input type="hidden" name="tipo_regla"><input type="hidden" name="importe_fijo"><input type="hidden" name="fondo_destino_id"><input type="hidden" name="fondo_origen_id">
             <div class="fg">
-                <label for="ss-fondo-origen">Sale de</label>
-                <select id="ss-fondo-origen" name="fondo_origen_id" required>
-                    <option value="">— Elige la cuenta —</option>
-                    {% for f in fondos %}<option value="{{ f.id }}"{% if f.recibe_nomina %} disabled{% endif %}>{{ f.nombre }}{% if f.recibe_nomina %} (usa «Nueva regla»){% endif %}</option>{% endfor %}
+                <label for="dn-origen">Sale de</label>
+                <select id="dn-origen" required>
+                    <option value="">Elige la cuenta</option>
+                    {% for o in origenes %}<option value="{{ o.valor }}">{{ o.nombre }}</option>{% endfor %}
+                    <option value="todos">Entre todos, según lo que gana cada uno</option>
                 </select>
             </div>
-            <div class="fg"><label for="ss-destino">Va a</label><select name="fondo_destino_id" id="ss-destino"><option value="">— Se queda reservado en la misma cuenta —</option>{% for f in fondos %}<option value="{{ f.id }}">{{ f.nombre }}</option>{% endfor %}</select></div>
+            <div class="fg"><label for="dn-destino">Va a</label><select name="fondo_id" id="dn-destino"><option value="">Se queda reservado en la misma cuenta</option>{% for f in fondos %}<option value="{{ f.id|unlocalize }}">{{ f.nombre }}</option>{% endfor %}</select></div>
             <div class="fg">
-                <label for="ss-modo">¿Cuánto?</label>
-                <select name="modo_importe" id="ss-modo">
+                <label for="dn-modo">¿Cuánto?</label>
+                <select name="modo_importe" id="dn-modo">
+                    <option value="cubrir">Lo que necesita la otra cuenta</option>
                     <option value="resto">Todo lo que sobre</option>
                     <option value="porcentaje">Un porcentaje de lo que sobre</option>
-                    <option value="cubrir">Lo que necesita la otra cuenta para sus gastos</option>
-                    <option value="bloque">Lo que suma un bloque del presupuesto</option>
                     <option value="fijo">Un importe fijo</option>
+                    <option value="bloque">Lo que suma un bloque del presupuesto</option>
                 </select>
-                <p class="fg-nota" data-modo="resto porcentaje">«Lo que sobre» es lo que queda en la cuenta después de pagar sus gastos y de los demás movimientos.</p>
-                <p class="fg-nota" data-modo="cubrir">Se actualiza solo cuando cambien los gastos de esa cuenta.</p>
+                <p class="fg-nota" data-modo="resto porcentaje">«Lo que sobre» es lo que queda después de pagar los gastos.</p>
+                <p class="fg-nota" data-modo="cubrir" data-origen="c">Lo justo para sus gastos y lo que tenga que mandar ella. Se actualiza solo.</p>
+                <p class="fg-nota" data-modo="cubrir" data-origen="t">Cada uno pone una parte según lo que gana. Se actualiza solo.</p>
+                <p class="fg-nota" data-modo="cubrir" data-origen="p">Solo su parte, según lo que gana. Para que pongáis los dos, elige «Entre todos».</p>
             </div>
-            <div class="fg" data-modo="porcentaje">
-                <label for="ss-porcentaje">Porcentaje (%)</label>
-                <input type="number" name="porcentaje" id="ss-porcentaje" step="0.01" min="0" max="100" value="50">
-            </div>
+            <div class="fg" data-modo="porcentaje"><label for="dn-porcentaje">Porcentaje (%)</label><input type="number" name="porcentaje" id="dn-porcentaje" step="0.01" min="0" max="100" inputmode="decimal"></div>
             <div class="fg" data-modo="bloque">
-                <label for="ss-bloque">Bloque</label>
-                <select name="bloque" id="ss-bloque">
-                    {% for valor, etiqueta in bloques_gasto %}<option value="{{ valor }}" {% if valor == 'anual' %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
-                </select>
-                <p class="fg-nota">Se actualiza solo cuando añadas o cambies gastos de ese bloque.</p>
+                <label for="dn-bloque">Bloque</label>
+                <select name="bloque" id="dn-bloque">{% for valor, etiqueta in bloques_gasto %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}</select>
             </div>
-            <div class="fg" data-modo="fijo">
-                <label for="ss-importe">Importe (€/mes)</label>
-                <input type="number" name="importe_manual" id="ss-importe" step="0.01" min="0" value="0">
-            </div>
-            <div class="fg"><label for="ss-nombre">Nombre (opcional)</label><input type="text" name="nombre" id="ss-nombre" maxlength="100" placeholder="Si lo dejas vacío, «A» y la cuenta"></div>
-            <div class="fg">
-                <label>¿Cuándo aplica?</label>
-                <select name="solo_mes" id="ss-mes">
-                    <option value="">Todos los meses</option>
-                    {% for num, nombre in meses %}<option value="{{ num }}">Solo {{ nombre }}</option>{% endfor %}
-                </select>
-            </div>
+            <div class="fg" data-modo="fijo"><label for="dn-importe">Importe (€ al mes)</label><input type="number" name="importe_manual" id="dn-importe" step="0.01" min="0" inputmode="decimal"></div>
+            <details class="fg" id="dn-mas"><summary>Más opciones</summary>
+                <label for="dn-nombre">Nombre</label><input type="text" name="nombre" id="dn-nombre" maxlength="100" placeholder="Opcional">
+                <label for="dn-mes">¿Cuándo?</label>
+                <select name="solo_mes" id="dn-mes"><option value="">Todos los meses</option>{% for num, nombre in meses %}<option value="{{ num }}">Solo en {{ nombre|lower }}</option>{% endfor %}</select>
+            </details>
             <div class="modal-actions">
-                <button type="button" onclick="cerrar('modal-subsobre')" class="btn btn-secondary">Cancelar</button>
+                <button type="button" onclick="cerrar('modal-dinero')" class="btn btn-secondary">Cancelar</button>
                 <button type="submit" class="btn btn-primary">Guardar</button>
             </div>
         </form>
@@ -805,6 +665,88 @@
 .fondo-estado-filas .fondo-estado-gastos { margin:0 0 2px; padding-left:12px; }
 .tag-cobra { background:color-mix(in srgb, var(--primary-color) 12%, transparent); color:var(--primary-color); }
 
+/* El mapa */
+h3.paso-titulo { margin:0; font-size:1.1rem; }
+.mal { color:var(--danger); } .bien { color:var(--success); }
+.mapa { overflow-x:auto; margin-top:12px; }
+.mapa-lienzo { position:relative; margin:0 auto; }
+.mapa-lienzo svg { position:absolute; inset:0; }
+.mapa-lienzo path { opacity:0.3; }
+.mapa-nodo {
+    position:absolute; display:flex; flex-direction:column; justify-content:center; gap:3px; box-sizing:border-box;
+    padding:9px 10px; border:1px solid var(--border-strong); border-top:4px solid var(--fc); border-radius:12px;
+    background:var(--surface); color:var(--text-color); text-decoration:none; font-variant-numeric:tabular-nums;
+}
+.mapa-carril { position:absolute; opacity:0.3; }
+.mapa-nodo.corto { border-color:var(--danger); border-top-color:var(--danger); }
+.mapa-nodo.persona { background:color-mix(in srgb, var(--fc) 12%, var(--surface)); }
+.mn-nombre { font-size:0.82rem; font-weight:700; line-height:1.2; overflow-wrap:anywhere; }
+.mn-entra { font-size:1.05rem; font-weight:800; }
+.mn-linea { font-size:0.75rem; color:var(--muted); line-height:1.3; }
+.mn-linea.mal { color:var(--danger); font-weight:700; } .mn-linea.bien { color:var(--success); font-weight:700; }
+.mn-barra { display:flex; height:7px; border-radius:4px; overflow:hidden; margin:3px 0; background:var(--surface-3); }
+.mn-barra i { flex:0 1 0; min-width:2px; }
+.mp-gasto { background:#d98a3d; } .mp-pasa { background:var(--primary-color); } .mp-queda { background:var(--success); }
+.mp-falta { background:repeating-linear-gradient(45deg, var(--danger) 0 3px, transparent 3px 6px); }
+.mapa-cifra {
+    position:absolute; padding:1px 7px; border-radius:999px; background:var(--surface); border:1px solid var(--border);
+    font-size:0.72rem; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; pointer-events:none;
+}
+.mapa-leyenda { list-style:none; display:flex; flex-wrap:wrap; gap:4px 14px; margin:10px 0 0; padding:0; font-size:0.75rem; color:var(--muted); }
+.mapa-leyenda li { display:flex; align-items:center; gap:6px; }
+.mapa-leyenda i { width:14px; height:8px; border-radius:3px; }
+.avisos { margin-top:18px; }
+.avisos > p { margin:0 0 8px; }
+.aviso-fila {
+    display:flex; align-items:center; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; margin-bottom:8px;
+    padding:10px 14px; border-radius:12px; font-size:0.86rem; color:var(--text-color);
+    background:color-mix(in srgb, var(--danger) 7%, var(--surface)); border:1px solid color-mix(in srgb, var(--danger) 25%, var(--border));
+}
+.aviso-fila > span { min-width:0; overflow-wrap:anywhere; }
+.aviso-fila form, .regla-botones form { margin:0; }
+.aviso-fila .btn { white-space:normal; text-align:left; }
+.todo-cuadra { color:var(--success); font-weight:700; font-size:0.88rem; margin:14px 0 0; }
+.mover-lista { list-style:none; margin:12px 0 0; padding:0; counter-reset:m; }
+.mover-lista li { counter-increment:m; display:flex; align-items:center; gap:12px; padding:11px 4px; border-bottom:1px solid var(--border); }
+.mover-lista li:last-child { border-bottom:0; }
+.mover-lista li:not(.mover-nada)::before {
+    content:counter(m); width:24px; height:24px; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+    border-radius:50%; font-size:0.75rem; font-weight:700; color:var(--text-color); background:color-mix(in srgb, var(--fc) 22%, var(--surface));
+}
+.mover-ruta { flex:1; min-width:0; font-size:0.9rem; overflow-wrap:anywhere; }
+.mover-ruta small { display:block; color:var(--muted); font-size:0.75rem; }
+.mover-importe { font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mover-nada { color:var(--muted); font-size:0.86rem; }
+.grupo-titulo { margin:16px 0 8px; font-size:0.84rem; font-weight:700; color:var(--text-color); }
+.grupo-titulo small { font-weight:400; color:var(--muted); }
+.regla-botones { display:flex; gap:6px; flex-shrink:0; }
+.parados { margin:12px 0; font-size:0.82rem; } .parados summary { color:var(--muted); cursor:pointer; padding:6px 0; }
+.cuentas { margin-top:12px; display:grid; gap:8px; }
+.cuenta { border:1px solid var(--border); border-left:4px solid var(--fc); border-radius:12px; background:var(--surface); padding:0 14px; scroll-margin:80px 0; }
+.cuenta > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; cursor:pointer; min-height:44px; box-sizing:border-box; }
+.cuenta > summary::before { content:'›'; color:var(--muted); font-weight:700; }
+.cuenta[open] > summary::before { transform:rotate(90deg); }
+.cuenta[open] { padding-bottom:14px; }
+.cuenta-nombre { flex:1; min-width:0; font-weight:700; font-size:0.9rem; overflow-wrap:anywhere; }
+.cuenta-queda { font-size:0.86rem; font-weight:700; color:var(--success); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.cuenta-queda.mal { color:var(--danger); }
+summary.calculo-head, summary.ah-destinos-titulo { cursor:pointer; }
+.calculo:not([open]) .calculo-head { margin-bottom:0; }
+#aviso-vivo {
+    position:fixed; left:50%; bottom:calc(90px + env(safe-area-inset-bottom)); transform:translate(-50%, 8px); z-index:2100; max-width:min(90vw, 460px);
+    padding:10px 16px; border-radius:12px; background:var(--text-color); color:var(--surface); font-size:0.86rem;
+    opacity:0; pointer-events:none; transition:opacity 180ms cubic-bezier(.23,1,.32,1), transform 180ms cubic-bezier(.23,1,.32,1);
+}
+#aviso-vivo.visible { opacity:1; transform:translate(-50%, 0); }
+#aviso-vivo.mal { background:var(--danger-strong); color:#fff; }
+#dn-mas summary { cursor:pointer; font-size:0.82rem; color:var(--primary-color); padding:4px 0 8px; }
+#dn-mas input { margin-bottom:12px; }
+@media (max-width:700px) {
+    .modal-box select, .modal-box input[type="text"], .modal-box input[type="number"] { font-size:16px; }
+    .r-btn, .aviso-fila .btn, .paso-head .btn, .modal-actions .btn { min-height:44px; min-width:44px; }
+}
+@media (prefers-reduced-motion:reduce) { #aviso-vivo { transform:translate(-50%, 0); transition:opacity 180ms; } }
+
 /* Dónde cobra cada uno y lo que se queda allí */
 .cobra-lista { display:grid; grid-template-columns:minmax(0, 1fr); gap:8px; margin-bottom:14px; }
 .cobra-fila { border:1px solid var(--border); border-left:4px solid var(--uc); border-radius:12px; padding:12px 14px; background:var(--surface); }
@@ -813,6 +755,7 @@
 .cobra-quien select { max-width:100%; width:auto; }
 .resumen-row > span:last-child { white-space:nowrap; }
 .cobra-nota { color:var(--muted); font-size:0.8rem; }
+#reparto-vivo[aria-busy=true] { opacity:0.6; pointer-events:none; transition:opacity 140ms; }
 .cobra-ingresos { margin-top:8px; font-size:0.82rem; }
 .cobra-ingresos summary { cursor:pointer; color:var(--primary-color); padding:6px 0; }
 .cobra-ingresos p { margin:0 0 6px; }
@@ -996,7 +939,7 @@ section.paso { border-top:1px solid var(--border); padding-top:22px; }
     font-size:0.74rem; font-weight:700; font-variant-numeric:tabular-nums;
 }
 .peso-seg + .peso-seg { border-left:2px solid var(--surface); }
-.entra-lista { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:10px; }
+.entra-lista { margin-top:12px; display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:10px; }
 .entra-fila { border:1px solid var(--border); border-left:4px solid var(--uc); border-radius:12px; padding:12px 14px; background:var(--surface); }
 .entra-quien { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .entra-nombre { font-weight:700; color:var(--text-color); }
@@ -1124,102 +1067,221 @@ function abrir(id){ document.getElementById(id).style.display='flex'; }
 function cerrar(id){ document.getElementById(id).style.display='none'; }
 function toggleEl(id){ var e=document.getElementById(id); e.style.display=e.style.display==='none'?'block':'none'; }
 
-function selC(btn,color,target){
-    btn.parentElement.querySelectorAll('.cdot').forEach(function(d){d.classList.remove('active');});
-    btn.classList.add('active');
-    document.getElementById('color-'+target).value=color;
-}
-function selCByVal(target,color){
-    var row=document.getElementById(target+'-color-row');
-    if(!row) return;
-    var dots=row.querySelectorAll('.cdot'), found=false;
-    dots.forEach(function(d){
-        d.classList.remove('active');
-        if(d.style.backgroundColor===color || d.style.background===color){ d.classList.add('active'); found=true; }
+/* Una sola ventana para mandar dinero. Por dentro hay dos cosas: lo que manda
+   quien cobra (regla) y lo que manda una cuenta (movimiento); el origen elegido
+   dice cuál es. */
+var dinero = {};
+var $d = function(id){ return document.getElementById('dn-' + id); };
+function clase(){ return ($d('origen').value || 'c').charAt(0); }   // c cuenta · p persona · t todos
+function ajustarDinero(){
+    var c = clase(), modo = $d('modo');
+    modo.querySelector('[value=bloque]').hidden = c !== 'c';
+    if(c !== 'c' && modo.value === 'bloque') modo.value = 'fijo';
+    $d('destino').options[0].hidden = c !== 'c' || modo.value !== 'fijo' && modo.value !== 'bloque';
+    document.querySelectorAll('#form-dinero [data-modo]').forEach(function(el){
+        el.hidden = el.dataset.modo.split(' ').indexOf(modo.value) === -1
+            || !!el.dataset.origen && el.dataset.origen !== c;
     });
-    if(!found){
-        dots.forEach(function(d){
-            var s=d.getAttribute('style')||'';
-            if(s.indexOf(color)!==-1){ d.classList.add('active'); found=true; }
-        });
+}
+function mandarDinero(d){
+    dinero = d;
+    $d('titulo').textContent = d.id ? 'Cambiar este envío' : 'Mandar dinero';
+    var origen = $d('origen');
+    origen.querySelectorAll('.suelta').forEach(function(o){ o.remove(); });
+    if(d.origen && !Array.prototype.some.call(origen.options, function(o){ return o.value === d.origen; })){
+        var o = new Option(d.quien || 'Quien lo manda ahora', d.origen); o.className = 'suelta'; origen.add(o);
     }
-    if(!found && dots.length) dots[0].classList.add('active');
-    document.getElementById('color-'+target).value=color;
-}
-
-function setTipoR(t){
-    document.getElementById('tipo_regla_input').value=t;
-    document.getElementById('campo-pct').style.display=t==='porcentaje'?'block':'none';
-    document.getElementById('campo-fijo').style.display=t==='fijo'?'block':'none';
-    document.getElementById('btn-pct').classList.toggle('active',t==='porcentaje');
-    document.getElementById('btn-fijo').classList.toggle('active',t==='fijo');
-    ['cubrir_fondo','resto'].forEach(function(k){
-        document.getElementById('btn-'+k).classList.toggle('active',t===k);
-        document.getElementById('ayuda-'+k).style.display=t===k?'block':'none';
+    // Al cambiar uno que ya existe, su clase no cambia: son dos sitios distintos.
+    Array.prototype.forEach.call(origen.options, function(o){
+        o.disabled = !!d.id && (o.value.charAt(0) === 'c') !== (d.que === 'movimiento');
     });
+    origen.value = d.origen || '';
+    $d('destino').value = d.destino || '';
+    $d('modo').value = d.modo || 'resto';
+    $d('porcentaje').value = Number(d.porcentaje) ? d.porcentaje : '50';
+    $d('importe').value = Number(d.importe) ? d.importe : '';
+    $d('bloque').value = d.bloque || 'anual';
+    $d('nombre').value = d.nombre || '';
+    $d('mes').value = d.mes || '';
+    $d('color').value = d.color || '#2f6fe0';
+    $d('mas').open = !!d.mes;
+    ajustarDinero();
+    abrir('modal-dinero');
+    (d.origen ? $d('modo') : origen).focus();
 }
-function abrirModalRegla(){
-    document.getElementById('modal-regla-titulo').textContent='Nueva regla';
-    document.getElementById('btn-regla-submit').textContent='Crear regla';
-    document.getElementById('form-regla').action="{% url 'finanzas:crear_regla' %}";
-    document.getElementById('regla-nombre').value='';
-    document.getElementById('regla-pct').value='0';
-    document.getElementById('regla-imp').value='0';
-    document.getElementById('regla-fondo').value='';
-    document.getElementById('regla-usuario').value='';
-    document.getElementById('regla-solo-mes').value='';
-    setTipoR('porcentaje');
-    selCByVal('regla','#2f6fe0');
-    document.getElementById('modal-regla').style.display='flex';
-}
-function editarRegla(id,nombre,tipo,pct,fijo,fondoId,userId,color,soloMes){
-    document.getElementById('modal-regla-titulo').textContent='Editar regla';
-    document.getElementById('btn-regla-submit').textContent='Guardar';
-    document.getElementById('form-regla').action='/finanzas/distribucion/regla/'+id+'/editar/';
-    document.getElementById('regla-nombre').value=nombre;
-    document.getElementById('regla-pct').value=pct;
-    document.getElementById('regla-imp').value=fijo;
-    document.getElementById('regla-fondo').value=fondoId;
-    document.getElementById('regla-usuario').value=userId;
-    document.getElementById('regla-solo-mes').value=soloMes||'';
-    setTipoR(tipo);
-    selCByVal('regla',color);
-    document.getElementById('modal-regla').style.display='flex';
-}
+function editarRegla(b){ mandarDinero(Object.assign({que:'regla'}, b.dataset)); }
+function editarMovimiento(b){ mandarDinero(Object.assign({que:'movimiento'}, b.dataset)); }
+$d('origen').addEventListener('change', ajustarDinero);
+$d('modo').addEventListener('change', ajustarDinero);
 
-/* Enseña solo los campos del modo elegido: los demás estarían de adorno. */
-function modoMovimiento(modo){
-    document.getElementById('ss-modo').value=modo;
-    document.querySelectorAll('#form-subsobre [data-modo]').forEach(function(el){
-        el.hidden = el.dataset.modo.split(' ').indexOf(modo) === -1;
-    });
-}
-var movimientoEditado='';
-function rellenarMovimiento(d){
-    movimientoEditado=d.id||'';
-    document.getElementById('ss-titulo').textContent=d.id?'Editar movimiento':'De una cuenta a otra';
-    document.getElementById('ss-fondo-origen').value=d.origen||'';
-    document.getElementById('ss-destino').value=d.destino||'';
-    document.getElementById('ss-nombre').value=d.nombre||'';
-    document.getElementById('ss-bloque').value=d.bloque||'anual';
-    document.getElementById('ss-importe').value=d.importe||'0';
-    document.getElementById('ss-porcentaje').value=Number(d.porcentaje)?d.porcentaje:'50';
-    document.getElementById('ss-mes').value=d.mes||'';
-    modoMovimiento(d.modo||'resto');
-    abrir('modal-subsobre');
-}
-function abrirModalSubsobre(){ rellenarMovimiento({}); }
-function editarMovimiento(btn){ rellenarMovimiento(btn.dataset); }
-document.getElementById('ss-modo').addEventListener('change', function(){ modoMovimiento(this.value); });
-
-function prepararSubsobre(){
-    var origen=document.getElementById('ss-fondo-origen').value;
-    if(!origen) return false;
-    document.getElementById('form-subsobre').action = movimientoEditado
-        ? '/finanzas/distribucion/subsobre/'+movimientoEditado+'/editar/'
-        : '/finanzas/distribucion/fondo/'+origen+'/subsobre/crear/';
+/* Lo que espera el servidor según de dónde salga. False si falta algo. */
+function prepararDinero(){
+    var f = document.getElementById('form-dinero'), c = clase(), valor = $d('origen').value;
+    var destino = $d('destino'), modo = $d('modo').value;
+    destino.setCustomValidity(!destino.value && (c !== 'c' || (modo !== 'fijo' && modo !== 'bloque')) && !(dinero.id && c !== 'c' && modo !== 'cubrir')
+        ? 'Elige a qué cuenta va el dinero' : '');
+    $d('importe').setCustomValidity(modo === 'fijo' && !(Number($d('importe').value) > 0) ? 'Escribe el importe' : '');
+    if(!f.reportValidity()) return false;
+    var id = valor.slice(1), ruta = '/finanzas/distribucion/';
+    f.elements.fondo_destino_id.value = destino.value;
+    f.elements.fondo_origen_id.value = c === 'c' ? id : '';
+    f.elements.usuario_id.value = c === 'p' ? id : '';
+    f.elements.importe_fijo.value = modo === 'fijo' ? $d('importe').value : '0';
+    f.elements.tipo_regla.value = modo === 'cubrir' ? 'cubrir_fondo' : modo;
+    if(!$d('nombre').value.trim() && destino.value) $d('nombre').value = ('A ' + destino.selectedOptions[0].text).slice(0, 100);
+    if(c === 'c') f.action = dinero.id ? ruta + 'subsobre/' + dinero.id + '/editar/' : ruta + 'fondo/' + id + '/subsobre/crear/';
+    else f.action = dinero.id ? ruta + 'regla/' + dinero.id + '/editar/' : '{% url "finanzas:crear_regla" %}';
     return true;
 }
+
+/* ── El mapa: tarjetas por niveles y bandas entre ellas, anchas según lo que
+   pasa. De izquierda a derecha; en el móvil, de arriba abajo. ── */
+var euros = new Intl.NumberFormat('es-ES', {maximumFractionDigits:0, useGrouping:'always'});
+function dibujarMapa(){
+    var caja = document.getElementById('mapa-dibujo'), datos = document.getElementById('mapa-datos');
+    if(!caja || !datos) return;
+    var d = JSON.parse(datos.textContent), W = caja.clientWidth;
+    if(!W) return;
+    var alto = W < 720, niveles = [], por = {};
+    d.nodos.forEach(function(n){
+        n.sale = 0; n.llega = 0; por[n.id] = n;
+        (niveles[n.nivel] = niveles[n.nivel] || []).push(n);
+    });
+    var enlaces = d.enlaces.filter(function(e){ return por[e.de] && por[e.a]; });
+    // Lo que se salta un nivel lleva su propio carril, para no pasar por
+    // detrás de cuentas con las que no tiene nada que ver.
+    enlaces = enlaces.reduce(function(lista, e){
+        var de = e.de, color = por[e.de].color;
+        for(var i = por[e.de].nivel + 1; i < por[e.a].nivel; i++){
+            var c = {id: e.de + '>' + e.a + i, tipo: 'carril', nivel: i, sale: 0, llega: 0, color: color};
+            por[c.id] = c; niveles[i].push(c); d.nodos.push(c);
+            lista.push({de: de, a: c.id, importe: e.importe, sinCifra: true}); de = c.id;
+        }
+        lista.push({de: de, a: e.a, importe: e.importe}); return lista;
+    }, []);
+    enlaces.forEach(function(e){ por[e.de].sale += e.importe; por[e.a].llega += e.importe; });
+    var mayor = Math.max.apply(null, d.nodos.map(function(n){ return Math.max(n.sale, n.llega); }).concat([1]));
+    var escala = (alto ? 90 : 150) / mayor;
+    // Dentro de cada nivel, cada cuenta cerca de quien le manda: menos cruces.
+    niveles.forEach(function(ns, i){
+        ns.forEach(function(n, k){
+            var v = 0, t = 0;
+            enlaces.forEach(function(e){ if(e.a === n.id && por[e.de].nivel < i){ v += por[e.de].puesto * e.importe; t += e.importe; } });
+            n.orden = t ? v / t : 99 + k;
+        });
+        ns.sort(function(a, b){ return a.orden - b.orden; });
+        ns.forEach(function(n, k){ n.puesto = (k + 0.5) / ns.length; });
+    });
+    // u: a lo largo del recorrido; v: a lo ancho.
+    var hueco = alto ? 8 : 14, N = niveles.length, tam, paso, total;
+    var grosor = function(n){ return Math.max(n.sale, n.llega) * escala; };
+    caja.textContent = '';
+    var lienzo = document.createElement('div'); lienzo.className = 'mapa-lienzo'; caja.appendChild(lienzo);
+    var crea = function(n){
+        if(n.tipo === 'carril'){ n.el = document.createElement('div'); n.el.className = 'mapa-carril'; n.el.style.background = n.color; lienzo.appendChild(n.el); return; }
+        var t = document.createElement(n.tipo === 'cuenta' ? 'a' : 'div');
+        t.className = 'mapa-nodo' + (n.queda < -0.05 ? ' corto' : '') + (n.tipo === 'persona' ? ' persona' : '');
+        if(n.tipo === 'cuenta') t.href = '#cuenta-' + n.id.slice(1);
+        t.style.setProperty('--fc', n.color);
+        var linea = function(cl, txt){ var s = document.createElement('span'); s.className = cl; s.textContent = txt; t.appendChild(s); };
+        linea('mn-nombre', n.nombre);
+        if(n.tipo === 'persona') linea('mn-entra', euros.format(n.entra) + ' €');
+        else if(n.entra > 0.05) linea('mn-linea', 'le llegan ' + euros.format(n.entra) + ' €');
+        else linea('mn-linea', 'no le llega nada');
+        var total = Math.max(n.entra, n.gastos + n.sale, 1);
+        if(n.tipo === 'cuenta' || n.gastos || Math.abs(n.queda) > 0.5){
+            var barra = document.createElement('span'); barra.className = 'mn-barra';
+            // Lo que falta es la parte de gastos y envíos que no tiene con qué pagarse.
+            var falta = Math.max(-n.queda, 0), pagado = Math.max(n.gastos - falta, 0), resto = Math.max(falta - n.gastos, 0);
+            [['mp-gasto', pagado], ['mp-pasa', Math.max(n.sale - resto, 0)], ['mp-queda', Math.max(n.queda, 0)], ['mp-falta', falta]].forEach(function(x){
+                if(x[1] <= 0) return;
+                var i = document.createElement('i'); i.className = x[0]; i.style.flexGrow = x[1] / total; barra.appendChild(i);
+            });
+            t.appendChild(barra);
+            if(n.gastos > 0.05) linea('mn-linea', 'gasta ' + euros.format(n.gastos) + ' €');
+            if(n.queda < -0.05) linea('mn-linea mal', 'faltan ' + euros.format(Math.max(-n.queda, 1)) + ' €');
+            else if(n.queda >= 0.5) linea('mn-linea bien', 'quedan ' + euros.format(n.queda) + ' €');
+        }
+        lienzo.appendChild(t); n.el = t;
+    };
+    d.nodos.forEach(crea);
+    var L;
+    if(alto){
+        var ancho = W;
+        niveles.forEach(function(ns){
+            ns.forEach(function(n){ n.b = n.tipo === 'carril' ? Math.max(grosor(n), 2) : Math.max(100, grosor(n) + 8); });
+            ancho = Math.max(ancho, ns.reduce(function(s, n){ return s + n.b; }, 0) + hueco * (ns.length - 1));
+        });
+        L = ancho;
+        niveles.forEach(function(ns){
+            var usado = ns.reduce(function(s, n){ return s + n.b; }, 0) + hueco * (ns.length - 1);
+            var extra = Math.min((L - usado) / ns.length, 70), v = (L - usado - extra * ns.length) / 2;
+            ns.forEach(function(n){ if(n.tipo !== 'carril') n.b += extra; n.v = v; v += n.b + hueco; n.el.style.width = n.b + 'px'; });
+        });
+        paso = 54; var u = 0;
+        niveles.forEach(function(ns){
+            tam = Math.max.apply(null, ns.map(function(n){ return n.el.offsetHeight; }));
+            ns.forEach(function(n){ n.u = u; n.a = tam; n.el.style.minHeight = tam + 'px'; });
+            u += tam + paso;
+        });
+        total = u - paso;
+    } else {
+        tam = Math.max(124, Math.min(190, (W - (N - 1) * 74) / N));
+        paso = N > 1 ? Math.min((W - N * tam) / (N - 1), 190) : 0;
+        if(paso < 56) paso = 56;
+        total = N * tam + (N - 1) * paso; L = 0;
+        niveles.forEach(function(ns){
+            ns.forEach(function(n){ n.el.style.width = tam + 'px'; n.a = tam; n.b = n.tipo === 'carril' ? Math.max(grosor(n), 2) : Math.max(n.el.offsetHeight, grosor(n) + 12); });
+            L = Math.max(L, ns.reduce(function(s, n){ return s + n.b; }, 0) + hueco * (ns.length - 1));
+        });
+        niveles.forEach(function(ns, i){
+            var v = (L - ns.reduce(function(s, n){ return s + n.b; }, 0) - hueco * (ns.length - 1)) / 2;
+            ns.forEach(function(n){ n.u = i * (tam + paso); n.v = v; v += n.b + hueco; n.el.style.height = n.b + 'px'; });
+        });
+    }
+    lienzo.style.width = (alto ? L : total) + 'px'; lienzo.style.height = (alto ? total : L) + 'px';
+    d.nodos.forEach(function(n){
+        n.el.style.left = (alto ? n.v : n.u) + 'px'; n.el.style.top = (alto ? n.u : n.v) + 'px';
+        n.ps = n.v + (n.b - n.sale * escala) / 2; n.pl = n.v + (n.b - n.llega * escala) / 2;
+    });
+    // Las bandas, apiladas en el borde en el mismo orden que sus destinos.
+    var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('width', alto ? L : total); svg.setAttribute('height', alto ? total : L);
+    enlaces.slice().sort(function(x, y){ return por[x.a].v - por[y.a].v; }).forEach(function(e){ e.s0 = por[e.de].ps; por[e.de].ps += e.importe * escala; });
+    enlaces.slice().sort(function(x, y){ return por[x.de].v - por[y.de].v; }).forEach(function(e){ e.l0 = por[e.a].pl; por[e.a].pl += e.importe * escala; });
+    var puestas = [];
+    enlaces.forEach(function(e){
+        var o = por[e.de], f = por[e.a], g = Math.max(e.importe * escala, 2), u1 = o.u + o.a, u2 = f.u, m = (u1 + u2) / 2;
+        var P = function(u, v){ return alto ? v + ' ' + u : u + ' ' + v; };
+        var p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', 'M' + P(u1, e.s0) + ' C' + P(m, e.s0) + ' ' + P(m, e.l0) + ' ' + P(u2, e.l0) + ' L' + P(u2, e.l0 + g) + ' C' + P(m, e.l0 + g) + ' ' + P(m, e.s0 + g) + ' ' + P(u1, e.s0 + g) + 'Z');
+        p.style.fill = o.color;
+        svg.appendChild(p);
+        if(e.sinCifra) return;
+        // La cifra, sobre la banda y junto a su destino; si pisa otra, se aparta.
+        var c = document.createElement('span'); c.className = 'mapa-cifra'; c.textContent = euros.format(e.importe) + ' €';
+        lienzo.appendChild(c);
+        var w = c.offsetWidth, h = c.offsetHeight, cerca = m, v = (e.s0 + e.l0 + g) / 2;
+        var x = (alto ? v : cerca) - w / 2, y = (alto ? cerca : v) - h / 2;
+        x = Math.max(0, Math.min(x, (alto ? L : total) - w));
+        for(var k = 0; k < 12; k++){
+            var choca = puestas.find(function(r){ return x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1]; });
+            if(!choca) break;
+            if(alto && choca[0] + choca[2] + w <= L) x = choca[0] + choca[2] + 2; else y = choca[1] + choca[3] + 2;
+        }
+        puestas.push([x, y, w, h]); c.style.left = x + 'px'; c.style.top = y + 'px';
+    });
+    lienzo.insertBefore(svg, lienzo.firstChild);
+}
+/* Lo plegado se abre al llegar a él desde el mapa o desde «Ver cálculo». */
+function abrirDestino(){
+    var el = /^#(cuenta|calculo)-\d+$/.test(location.hash) && document.getElementById(location.hash.slice(1));
+    if(el){ el.open = true; el.scrollIntoView({block:'nearest'}); }
+}
+document.addEventListener('click', function(e){
+    var a = e.target.closest('a[href^="#cuenta-"], a[href^="#calculo-"]');
+    if(a) setTimeout(abrirDestino);
+});
 
 function getCsrf(){
     var m = document.cookie.match(/csrftoken=([^;]+)/);
@@ -1346,9 +1408,87 @@ function initReordenarReglas(){
     lista.addEventListener('pointerdown', onPointerDown);
 }
 
+/* Elegir una cuenta cambia todas las cifras: se guarda y se cambian en el
+   sitio, sin recargar la página ni moverla de donde está. */
+var avisoReloj;
+function avisar(texto, mal){
+    var a = document.getElementById('aviso-vivo');
+    a.textContent = texto; a.className = texto ? 'visible' + (mal ? ' mal' : '') : '';
+    clearTimeout(avisoReloj);
+    avisoReloj = setTimeout(function(){ a.className = ''; }, mal ? 8000 : 3500);
+}
+async function guardarEnVivo(form, boton){
+    var vivo = document.getElementById('reparto-vivo');
+    if(vivo.getAttribute('aria-busy') === 'true') return;
+    var datos = new FormData(form);
+    if(boton && boton.name) datos.set(boton.name, boton.value);
+    var persona = datos.get('usuario_id') || '';
+    var clave = function(f){
+        var u = f.querySelector('[name=usuario_id]');
+        return f.getAttribute('action') + '|' + (u ? u.value : '');
+    };
+    var mia = form.getAttribute('action') + '|' + persona;
+    var dentro = vivo.contains(form), antes = form.getBoundingClientRect().top, y = window.scrollY;
+    // Lo que estaba abierto sigue abierto.
+    var nombre = function(d){ return d.id || (d.dataset.persona ? 'p' + d.dataset.persona : d.className); };
+    var abiertos = {};
+    vivo.querySelectorAll('details').forEach(function(d){ abiertos[nombre(d)] = d.open; });
+    vivo.setAttribute('aria-busy', 'true');
+    try {
+        var r = await fetch(form.action, {method:'POST', body:datos, redirect:'manual'});
+        if(r.type !== 'opaqueredirect') throw new Error('no guardado');
+        var p = await fetch(location.href, {cache:'no-store'});
+        if(!p.ok) throw new Error('sin respuesta');
+        var pagina = new DOMParser().parseFromString(await p.text(), 'text/html');
+        var nuevo = pagina.getElementById('reparto-vivo');
+        if(!nuevo) throw new Error('sin sesión');
+        nuevo.querySelectorAll('details').forEach(function(d){
+            if(nombre(d) in abiertos) d.open = abiertos[nombre(d)];
+        });
+        vivo.innerHTML = nuevo.innerHTML;
+        initReordenarReglas();
+        dibujarMapa();
+        var dicho = pagina.querySelectorAll('.app-mensaje'), mal = false;
+        dicho.forEach(function(x){ mal = mal || x.classList.contains('error'); });
+        avisar(Array.prototype.map.call(dicho, function(x){ return x.querySelector('span').textContent; }).join(' '), mal);
+        if(!dentro){
+            if(!mal) cerrar('modal-dinero');
+            window.scrollTo({top: y, behavior:'instant'});
+            return;
+        }
+        var igual = Array.prototype.find.call(vivo.querySelectorAll('form[data-en-vivo]'), function(f){ return clave(f) === mia; });
+        if(igual){
+            window.scrollBy({top: igual.getBoundingClientRect().top - antes, behavior:'instant'});
+            var campo = igual.querySelector('select, button:not([disabled])');
+            if(campo) campo.focus({preventScroll:true});
+        }
+    } catch(err) {
+        alert('No se ha podido comprobar el cambio. Se recarga la página para ver cómo ha quedado.');
+        location.reload();
+    } finally {
+        vivo.removeAttribute('aria-busy');
+    }
+}
+document.addEventListener('submit', function(e){
+    if(!e.target.matches('form[data-en-vivo]') || e.defaultPrevented) return;
+    e.preventDefault();
+    if(e.target.id === 'form-dinero' && !prepararDinero()) return;
+    guardarEnVivo(e.target, e.submitter);
+});
+
 document.addEventListener('DOMContentLoaded',function(){
     document.querySelectorAll('.msg-toast').forEach(function(el){ setTimeout(function(){el.remove();},4000); });
     initReordenarReglas();
+    dibujarMapa();
+    abrirDestino();
+    var anchoMapa = window.innerWidth, reloj;
+    window.addEventListener('resize', function(){
+        if(window.innerWidth === anchoMapa) return;
+        anchoMapa = window.innerWidth; clearTimeout(reloj); reloj = setTimeout(dibujarMapa, 120);
+    });
+    document.querySelectorAll('#dn-destino, #dn-importe').forEach(function(c){
+        c.addEventListener('input', function(){ c.setCustomValidity(''); });
+    });
 
     // Cerrar al hacer clic en el fondo del overlay (fuera de la caja)
     document.querySelectorAll('.modal-overlay').forEach(function(ov){

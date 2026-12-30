@@ -49,6 +49,10 @@ def _gastos_con_cuenta(hogar, fondos):
     for f in fondos:
         if f.recibe_nomina and f.propietario_id and f.tipo_fondo == 'comun':
             nomina.setdefault(f.propietario_id, f.id)
+    for f in fondos:
+        if f.tipo_fondo != 'inversion':
+            for u in f.cobran.all():
+                nomina.setdefault(u.id, f.id)
     activos = {f.id for f in fondos}
     gastos = list(
         PartidaGasto.objects.filter(hogar=hogar, activo=True)
@@ -107,13 +111,14 @@ def listar_fondos(request):
             'saldo': celda.get('saldo_valor'),
             'saldo_viejo': celda.get('arrastrado_de', ''),
             'fondo': f,
+            'cobran': ' y '.join(u.first_name or u.username for u in f.cobran.all()),
             'gastos': cubiertos,
             'total_gastos': sum((g.importe_mensual for g in cubiertos), Decimal('0')),
         })
 
     # Primero donde cobra cada uno, luego las cuentas que pagan gastos y al
     # final las que solo guardan dinero. Dentro de cada grupo, el orden de siempre.
-    fondos_data.sort(key=lambda x: (not x['fondo'].recibe_nomina, not x['gastos']))
+    fondos_data.sort(key=lambda x: (not (x['fondo'].recibe_nomina or x['cobran']), not x['gastos']))
 
     sin_asignar = [g for g in gastos if not g.paga_id and not g.responsable_id]
     # Los personales de quien no tiene marcada la cuenta donde cobra: salen de

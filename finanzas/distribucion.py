@@ -57,7 +57,7 @@ class DatosReparto:
             ReglaReparto.objects.filter(hogar=hogar, activo=True)
             .select_related('fondo', 'usuario').order_by('orden')
         )
-        self.fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True))
+        self.fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True).prefetch_related('cobran'))
         self.subsobres = list(
             SubsobreFondo.objects.filter(fondo__hogar=hogar, activo=True)
             .select_related('fondo', 'fondo_destino')
@@ -345,9 +345,19 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 and f.propietario_id in datos_miembros and f.propietario_id not in cuenta_de):
             cuenta_de[f.propietario_id] = f
     duenio_de = {f.id: uid for uid, f in cuenta_de.items()}
+    # Quien cobra en una cuenta que no es solo suya: el dinero es de la cuenta
+    # desde que entra, así que esa persona no tiene un «libre» propio.
+    compartida_de = {}
+    for f in fondos:
+        if f.tipo_fondo == 'inversion':
+            continue
+        for u in f.cobran.all():
+            if u.id in datos_miembros and u.id not in cuenta_de:
+                compartida_de.setdefault(u.id, f)
     ids_fondos = {f.id for f in fondos}
     for uid, dm in datos_miembros.items():
-        dm['cuenta'] = cuenta_de.get(uid)
+        dm['cuenta'] = cuenta_de.get(uid) or compartida_de.get(uid)
+        dm['compartida'] = uid in compartida_de
         dm['gastos_en_cuenta'] = Decimal('0')
         dm['num_gastos_en_cuenta'] = 0
         dm['apartado'] = Decimal('0')
@@ -359,8 +369,8 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         # Un gasto personal lo paga la cuenta de su dueño, salvo que se haya
         # asignado a otra a propósito.
         paga = p.fondo_asignado_id if p.fondo_asignado_id in ids_fondos else None
-        if personal and not paga and p.responsable_id in cuenta_de:
-            paga = cuenta_de[p.responsable_id].id
+        if personal and not paga and datos_miembros[p.responsable_id]['cuenta']:
+            paga = datos_miembros[p.responsable_id]['cuenta'].id
 
         if personal:
             total_gastos_ind += mensual
@@ -438,10 +448,19 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     def _aportar(regla, uid, importe_b, importe_p):
         """Una regla mueve dinero de una persona a un fondo."""
         dm = datos_miembros[uid]
-        cuenta = cuenta_de.get(uid)
+        cuenta = dm['cuenta']
         propia = bool(cuenta and regla.fondo_id == cuenta.id)
-        dm['libre_base'] -= importe_b
-        dm['libre_ponderado'] -= importe_p
+        if uid in compartida_de:
+            if propia:
+                return   # ya está todo ahí
+            # Sale de la cuenta compartida; si es donde cobra otro, de lo suyo.
+            fondos_aportaciones[cuenta.id]['total_cascada_saliente'] += importe_b
+            paga = datos_miembros.get(duenio_de.get(cuenta.id))
+        else:
+            paga = dm
+        if paga:
+            paga['libre_base'] -= importe_b
+            paga['libre_ponderado'] -= importe_p
         dm['aportaciones_fondos'].append({
             'regla': regla, 'fondo': regla.fondo, 'propia': propia,
             'importe_base': importe_b, 'importe_pond': importe_p,
@@ -475,6 +494,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         user = dm['miembro'].user
         nombre = user.first_name or user.username
         propia = cuenta_de.get(uid)
+        compartida = compartida_de.get(uid)
         dm['ingreso_otras'] = Decimal('0')   # de lo que se reparte
         dm['fuera_otras'] = Decimal('0')     # de lo que se queda aparte
         dm['cobra_fuera'] = []
@@ -482,8 +502,8 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         def _en_otra(f):
             otra = f['cuenta_id'] in fondos_aportaciones and not (propia and f['cuenta_id'] == propia.id)
             if not otra:
-                f['cuenta_id'] = None
-            return otra
+                f['cuenta_id'] = compartida.id if compartida else None
+            return bool(f['cuenta_id'])
 
         for f in dm['por_fuente']:
             pond = f.pop('ponderado')
@@ -577,13 +597,6 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             dm['libre_base'] -= importe
             dm['libre_ponderado'] -= importe
 
-    def _proporcion(dm):
-        # `ingreso_base` es el ingreso de ESE mes: el declarado en «Ajustar
-        # ingreso» si lo hay; si no, el previsto (con pagas extra del mes).
-        if total_base_hogar > 0:
-            return dm['ingreso_base'] / total_base_hogar
-        return Decimal('1') / Decimal(str(len(datos_miembros)))
-
     def _ya_puesto(fondo_id, dm):
         return sum(
             (ap['importe_base'] for ap in dm['aportaciones_fondos']
@@ -598,6 +611,15 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     def _calculo(fondo_id):
         if fondo_id not in calculos_cubrir:
             necesidad = max(necesidad_fondo[fondo_id], Decimal('0'))
+            # Quien cobra en ese fondo ya lo ha puesto todo: lo que falte, entre
+            # los demás.
+            ponen = {uid: dm for uid, dm in datos_miembros.items()
+                     if not (uid in compartida_de and compartida_de[uid].id == fondo_id)}
+            total = sum((dm['ingreso_base'] for dm in ponen.values()), Decimal('0'))
+
+            def _peso(dm):
+                return dm['ingreso_base'] / total if total > 0 else Decimal('1') / len(ponen)
+
             calculos_cubrir[fondo_id] = {
                 'fondo': fondos_aportaciones[fondo_id]['fondo'],
                 'necesidad': necesidad,
@@ -605,12 +627,14 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 'filas': {uid: {
                     'uid': uid,
                     'nombre': dm['miembro'].user.first_name or dm['miembro'].user.username,
+                    # El ingreso de ESE mes: el declarado si lo hay; si no, el previsto.
                     'ingreso': dm['ingreso_base'],
                     'origen_ingreso': dm['origen_ingreso'],
-                    'pct': round(_proporcion(dm) * 100, 2),
-                    'le_toca': round(necesidad * _proporcion(dm), 2),
+                    'pct': round(_peso(dm) * 100, 2),
+                    'le_toca': round(necesidad * _peso(dm), 2),
                     'con_regla': False,
-                } for uid, dm in datos_miembros.items()},
+                } for uid, dm in ponen.items()},
+                'total_ingreso': total,
             }
         return calculos_cubrir[fondo_id]
 
@@ -623,7 +647,9 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         if duenio_de.get(fondo_id) == uid:
             # Los gastos de su propia cuenta ya se han quedado en ella.
             return Decimal('0')
-        fila = _calculo(fondo_id)['filas'][uid]
+        fila = _calculo(fondo_id)['filas'].get(uid)
+        if fila is None:
+            return Decimal('0')
         fila['con_regla'] = True
         return max(fila['le_toca'] - _ya_puesto(fondo_id, datos_miembros[uid]), Decimal('0'))
 
@@ -678,11 +704,15 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 total_b = regla.importe_fijo
                 total_p = regla.importe_fijo
 
-            for uid, dm in datos_miembros.items():
-                if total_base_hogar > 0:
-                    prop = dm['ingreso_base'] / total_base_hogar
+            # Un porcentaje de lo libre solo lo pone quien tiene libre propio.
+            ponen = {uid: dm for uid, dm in datos_miembros.items()
+                     if regla.tipo_regla != 'porcentaje' or uid not in compartida_de}
+            total_ponen = sum((dm['ingreso_base'] for dm in ponen.values()), Decimal('0'))
+            for uid, dm in ponen.items():
+                if total_ponen > 0:
+                    prop = dm['ingreso_base'] / total_ponen
                 else:
-                    prop = Decimal('1') / Decimal(str(len(datos_miembros)))
+                    prop = Decimal('1') / Decimal(str(len(ponen)))
 
                 importe_b = round(total_b * prop, 2)
                 importe_p = round(total_p * prop, 2)
@@ -702,7 +732,6 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 fila['aporta'] = _ya_puesto(fid, datos_miembros[fila['uid']])
             fila['de_mas'] = max(fila['aporta'] - fila['le_toca'], Decimal('0'))
         calc['filas'] = filas
-        calc['total_ingreso'] = total_base_hogar
         calc['total_aporta'] = sum((f['aporta'] for f in filas), Decimal('0'))
         calc['sin_regla'] = [f['nombre'] for f in filas if not f['con_regla'] and f['le_toca'] > 0]
         calc['falta'] = max(calc['necesidad'] - calc['total_aporta'], Decimal('0'))
@@ -949,8 +978,8 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'fondos_aportaciones': list(fondos_aportaciones.values()),
         'orden_cuentas': orden_de_cuentas(
             [f.id for f in fondos if f.id in duenio_de] + [f.id for f in fondos if f.id not in duenio_de],
-            [(cuenta_de[uid].id, ap['fondo'].id)
-             for uid, dm in datos_miembros.items() if uid in cuenta_de
+            [(dm['cuenta'].id, ap['fondo'].id)
+             for dm in datos_miembros.values() if dm['cuenta']
              for ap in dm['aportaciones_fondos'] if ap['fondo'] and ap['importe_base'] > 0]
             + [(ss.fondo_id, ss.fondo_destino_id) for ss in subsobres]),
         'transferencias': transferencias,
