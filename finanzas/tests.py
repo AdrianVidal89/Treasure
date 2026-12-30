@@ -1231,7 +1231,7 @@ class FondosEnGestionTests(TestCase):
         resp = self.client.get(reverse('finanzas:vista_distribucion'))
         self.assertEqual(resp.status_code, 200)
         # El resultado del fondo sí se ve...
-        self.assertContains(resp, 'El recorrido del dinero, cuenta a cuenta')
+        self.assertContains(resp, 'Cada cuenta, al detalle')
         self.assertContains(resp, 'Cuenta Conjunta')
         # ...pero la edición del fondo se ha ido a Gestión.
         self.assertNotContains(resp, 'id="modal-fondo"')
@@ -6083,8 +6083,8 @@ class ReglaCubrirFondoYRestoTests(TestCase):
         self.assertFalse(ReglaReparto.objects.filter(nombre='Sin fondo').exists())
 
         resp = self.client.get(reverse('finanzas:vista_distribucion'))
-        self.assertContains(resp, 'lo que necesita el fondo, según ingresos del mes')
-        self.assertContains(resp, 'todo lo que quede libre')
+        self.assertContains(resp, 'lo que necesita, según lo que gana cada uno')
+        self.assertContains(resp, 'todo lo que sobre')
 
     def test_regla_por_persona_pone_solo_su_parte_segun_el_ingreso_del_mes(self):
         """Una regla «cubrir fondo» de una sola persona no le carga todo el
@@ -6122,7 +6122,7 @@ class ReglaCubrirFondoYRestoTests(TestCase):
         self.assertEqual({f['nombre']: f['pct'] for f in calc['filas']},
                          {'Irene': Decimal('66.67'), 'Adrian': Decimal('33.33')})
         self.assertTrue(calc['cuadra'])
-        self.assertContains(resp, 'Qué transfiere cada uno')
+        self.assertContains(resp, 'Transferencias de ')
 
     def test_avisa_si_alguien_no_tiene_regla_para_cubrir_su_parte(self):
         from .models import ReglaReparto
@@ -6190,7 +6190,7 @@ class RepartoCerradoNoCambiaHaciaAtrasTests(TestCase):
         self.assertEqual(self._aportes(d), aportes)
         self.assertEqual([r.get('nombre') if isinstance(r, dict) else r.nombre
                           for r in resp.context['reglas']], ['Aporte'])
-        self.assertNotContains(resp, 'Nueva regla</button>')
+        self.assertNotContains(resp, 'Mandar dinero</button>')
         # El mes en curso sí usa la regla nueva.
         hoy = self.client.get(reverse('finanzas:vista_distribucion')).context['d']
         self.assertEqual(sum(self._aportes(hoy).values()), Decimal('3000'))

@@ -1396,6 +1396,9 @@ class FondoFamiliar(models.Model):
     # esa cuenta y las reglas mueven el resto. Una por persona.
     recibe_nomina = models.BooleanField(default=False,
         help_text="El titular cobra en esta cuenta: sus reglas de reparto salen de aquí.")
+    # Quien cobra en una cuenta que no es solo suya (la conjunta). Su dinero es
+    # de esa cuenta desde que entra. Cada persona, en una sola: aquí o arriba.
+    cobran = models.ManyToManyField(User, blank=True, related_name='cobra_en_compartida')
     orden = models.IntegerField(default=0)
     activo = models.BooleanField(default=True)
 
