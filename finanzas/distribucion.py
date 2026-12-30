@@ -250,6 +250,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             # Lo cobrado por cada fuente y lo que se preveía: si un mes cerrado
             # se corrige después, se cambia solo esa fuente (ver cierres.py).
             por_fuente.append({
+                'ponderado': p, 'cuenta_id': f.cuenta_id,
                 'id': f.id, 'nombre': f.nombre, 'importe': b, 'declarado': tiene_ajuste,
                 'previsto': _neto_fuente_mes(f, mes, anio, usar_ajuste=False)[0] if tiene_ajuste else b,
             })
@@ -276,7 +277,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             base, _ = _neto_fuente_base(f)
             del_mes, _, declarado = _neto_fuente_mes(f, mes, anio, datos=datos)
             item = {
-                'id': f.id,
+                'id': f.id, 'cuenta_id': f.cuenta_id,
                 'fuente': f.nombre,
                 'miembro': m.user.first_name or m.user.username,
                 'uid': m.user.id,
@@ -465,6 +466,48 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 'importe_base': importe_b, 'importe_pond': importe_p,
             })
 
+    # Los ingresos que se cobran en otra cuenta que no es la de su dueño (el
+    # alquiler en la conjunta): entran directos ahí. Cuentan en lo que gana esa
+    # persona, pero sus reglas no los mueven, porque no pasan por su cuenta.
+    directos = {}
+    aparte_directo = []
+    for uid, dm in datos_miembros.items():
+        user = dm['miembro'].user
+        nombre = user.first_name or user.username
+        propia = cuenta_de.get(uid)
+        dm['ingreso_otras'] = Decimal('0')   # de lo que se reparte
+        dm['fuera_otras'] = Decimal('0')     # de lo que se queda aparte
+        dm['cobra_fuera'] = []
+
+        def _en_otra(f):
+            otra = f['cuenta_id'] in fondos_aportaciones and not (propia and f['cuenta_id'] == propia.id)
+            if not otra:
+                f['cuenta_id'] = None
+            return otra
+
+        for f in dm['por_fuente']:
+            pond = f.pop('ponderado')
+            if not _en_otra(f):
+                continue
+            dm['libre_base'] -= f['importe']
+            dm['libre_ponderado'] -= pond
+            dm['ingreso_otras'] += f['importe']
+            _entra(f['cuenta_id'], f['importe'], pond, f"{f['nombre']} de {nombre}", f['nombre'], 'directo')
+            if f['importe']:
+                fondos_aportaciones[f['cuenta_id']]['entradas'][-1]['fuente_id'] = f['id']
+            directos.setdefault(f['cuenta_id'], []).append((f, nombre))
+        for f in dm['fuera_reparto']:
+            if _en_otra(f):
+                dm['fuera_otras'] += f['importe_mes']
+                aparte_directo.append((f, nombre))
+        for f, importe in [(f, f['importe']) for f in dm['por_fuente']] + [
+                (dict(f, nombre=f['fuente']), f['importe_mes']) for f in dm['fuera_reparto']]:
+            if f['cuenta_id'] and importe:
+                dm['cobra_fuera'].append({
+                    'nombre': f['nombre'], 'importe': importe,
+                    'cuenta': fondos_aportaciones[f['cuenta_id']]['fondo'].nombre,
+                })
+
     # Los movimientos entre fondos se calculan aquí, antes de las reglas, porque
     # una regla «cubrir fondo» necesita saber cuánto va a salir de cada fondo.
     importes_subsobres = [(ss, ss.importe_en(limites_bloque)) for ss in subsobres if not ss.calculo]
@@ -481,6 +524,16 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'num_gastos': sum(1 for g in fa['gastos_asignados'] if not (fid in duenio_de and g['personal'])),
         'salidas': [], 'entradas': [],
     } for fid, fa in fondos_aportaciones.items()}
+    for fid, cobros in directos.items():
+        # Lo que ya entra solo en la cuenta no lo tiene que poner nadie.
+        if fid in duenio_de:
+            continue
+        for f, nombre in cobros:
+            if f['importe'] > 0:
+                necesidad_fondo[fid] -= f['importe']
+                desglose_necesidad[fid]['entradas'].append({
+                    'nombre': f['nombre'], 'importe': f['importe'], 'origen': nombre,
+                })
     for ss, importe in importes_subsobres:
         if importe <= 0:
             continue
@@ -733,20 +786,34 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     # La cuenta donde cobra alguien: entra lo que cobra, salen sus reglas.
     for uid, cuenta in cuenta_de.items():
         dm, fa = datos_miembros[uid], fondos_aportaciones[cuenta.id]
-        fuera = dm['ingreso_fuera']
+        fuera = dm['ingreso_fuera'] - dm['fuera_otras']
+        nomina = dm['ingreso_base'] - dm['ingreso_otras']
         user = dm['miembro'].user
         fa['cobra'] = user.first_name or user.username
         fa['cobra_uid'] = uid
-        fa['ingreso_nomina'] = dm['ingreso_base']
+        fa['ingreso_nomina'] = nomina
         fa['ingreso_aparte'] = fuera
-        fa['total_aportacion_base'] += dm['ingreso_base'] + fuera
+        fa['total_aportacion_base'] += nomina + fuera
         fa['total_aportacion_pond'] += dm['ingreso_ponderado'] + fuera
         fa['entradas'].insert(0, {
             'origen': fa['cobra'], 'concepto': 'Ingresos del mes',
-            'importe': dm['ingreso_base'] + fuera, 'clase': 'ingreso',
+            'importe': nomina + fuera, 'clase': 'ingreso',
         })
         fa['total_cascada_saliente'] += sum(
             (ap['importe_base'] for ap in dm['aportaciones_fondos'] if not ap['propia']), Decimal('0'))
+
+    # Lo que no se reparte y se cobra en otra cuenta: está ahí, pero ningún
+    # movimiento lo toca (por eso entra al final).
+    for f, nombre in aparte_directo:
+        fa = fondos_aportaciones[f['cuenta_id']]
+        fa['ingreso_aparte'] += f['importe_mes']
+        fa['total_aportacion_base'] += f['importe_mes']
+        fa['total_aportacion_pond'] += f['importe_mes']
+        if f['importe_mes']:
+            fa['entradas'].append({
+                'origen': f"{f['fuente']} de {nombre} (no se reparte)", 'concepto': f['fuente'],
+                'importe': f['importe_mes'], 'clase': 'directo',
+            })
 
     for fid, fa in fondos_aportaciones.items():
         fa['total_aportacion_neta'] = fa['total_aportacion_base'] - fa['total_cascada_saliente']
@@ -762,7 +829,8 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
 
     for fid, fa in fondos_aportaciones.items():
         tipo = fa['fondo'].tipo_fondo
-        neta = fa['total_aportacion_neta']
+        # Lo que no se reparte no cuenta como movido a ningún sitio.
+        neta = fa['total_aportacion_neta'] - fa['ingreso_aparte']
 
         if tipo == 'ahorro':
             total_ahorro += neta
@@ -780,7 +848,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 libre_comun += datos_miembros[duenio_de[fid]]['apartado']
             else:
                 libre_comun += max(resto, Decimal('0'))
-            fa['libre_fondo'] = resto
+            fa['libre_fondo'] = fa['queda']
             fa['destino_tipo'] = 'gastos'
         else:
             total_ahorro += neta
@@ -832,7 +900,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             ap['importe_base'] for ap in dm['aportaciones_fondos'] if not ap['propia']
         )
         # Lo que no se reparte se queda en la cuenta de quien lo cobra.
-        dm['queda_en_cuenta'] = dm['libre_base'] + dm['apartado'] + dm['ingreso_fuera']
+        dm['queda_en_cuenta'] = dm['libre_base'] + dm['apartado'] + dm['ingreso_fuera'] - dm['fuera_otras']
         dm['pct_ingreso'] = (
             round(dm['ingreso_base'] / total_base_hogar * 100, 2) if total_base_hogar > 0 else Decimal('0')
         )

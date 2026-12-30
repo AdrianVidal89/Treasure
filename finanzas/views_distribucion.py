@@ -104,12 +104,17 @@ def vista_distribucion(request):
         else:
             regla.cuenta_origen = origen
 
+    fuentes = [] if solo_lectura else list(
+        FuenteIngreso.objects.filter(hogar=hogar, activo=True).order_by('nombre'))
     # Dónde cobra cada uno: solo sirven sus propias cuentas.
     donde_cobra = [{
         'dm': dm,
         'opciones': [f for f in fondos
                      if f.tipo_fondo == 'comun' and f.propietario_id == dm['miembro'].user.id],
         'elegida': getattr(dm.get('cuenta'), 'id', None),
+        'fuentes': [f for f in fuentes if f.usuario_id == dm['miembro'].user.id],
+        'otras': (dm.get('ingreso_otras') or Decimal('0')) + (dm.get('fuera_otras') or Decimal('0')),
+        'reparte': dm['ingreso_base'] - (dm.get('ingreso_otras') or Decimal('0')) - dm['gastos_en_cuenta'],
     } for dm in datos['datos_miembros']]
 
     # Los movimientos que este mes no mueven nada también se listan: si no,
@@ -143,6 +148,7 @@ def vista_distribucion(request):
         'fondos': fondos,
         'fondos_quietos': fondos_quietos,
         'donde_cobra': donde_cobra,
+        'cuentas_de_cobro': [f for f in fondos if f.tipo_fondo != 'inversion'],
         'movimientos_parados': movimientos_parados,
         'reglas': reglas,
         'solo_lectura': solo_lectura,
@@ -247,6 +253,25 @@ def decidir_reparto_ingreso(request, ingreso_id):
             messages.success(request, f"'{fuente.nombre}' se queda fuera del reparto.")
 
     return redirect(f"/finanzas/distribucion/?mes={mes}&anio={anio}#paso-aparte")
+
+
+@login_required
+@require_POST
+def elegir_cuenta_ingreso(request, ingreso_id):
+    """En qué cuenta se cobra un ingreso concreto (vacío = la de su titular)."""
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
+
+    fuente = get_object_or_404(FuenteIngreso, id=ingreso_id, hogar=hogar)
+    fondo_id = request.POST.get('fondo_id') or ''
+    fuente.cuenta = get_object_or_404(
+        FondoFamiliar.objects.exclude(tipo_fondo='inversion'), id=fondo_id, hogar=hogar, activo=True,
+    ) if fondo_id.isdigit() else None
+    fuente.save(update_fields=['cuenta'])
+    donde = f"«{fuente.cuenta.nombre}»" if fuente.cuenta else 'la cuenta de su titular'
+    messages.success(request, f"'{fuente.nombre}' se cobra en {donde}.")
+    return redirect(reverse('finanzas:vista_distribucion') + '#paso-reparte')
 
 
 @login_required
