@@ -93,7 +93,7 @@ def _get_alertas(hogar, mes, anio, propiedades=None):
         texto = f'{n} fondo{"s" if n > 1 else ""} sin saldo en {NOMBRE_MES[mes]}: {nombres}'
         alertas.append({
             'tipo': 'info', 'icono': '📊', 'texto': texto,
-            'link': f'/finanzas/evolucion/?año={anio}',
+            'link': '/finanzas/evolucion/',
             'link_text': 'Registrar',
             'key': _alerta_key(texto),
         })
@@ -109,7 +109,7 @@ def _get_alertas(hogar, mes, anio, propiedades=None):
             texto = f'"{prop.nombre}": actualiza valor e hipoteca de {NOMBRE_MES[hoy_prop.month]}'
             alertas.append({
                 'tipo': 'info', 'icono': '🏡', 'texto': texto,
-                'link': f'/finanzas/evolucion/?año={hoy_prop.year}',
+                'link': '/finanzas/evolucion/',
                 'link_text': 'Evolución',
                 'key': _alerta_key(texto),
             })
@@ -118,7 +118,7 @@ def _get_alertas(hogar, mes, anio, propiedades=None):
         texto = f'Ingresos reales de {NOMBRE_MES[mes]} no registrados en Evolución'
         alertas.append({
             'tipo': 'info', 'icono': '💰', 'texto': texto,
-            'link': f'/finanzas/evolucion/?año={anio}',
+            'link': '/finanzas/evolucion/',
             'link_text': 'Registrar',
             'key': _alerta_key(texto),
         })

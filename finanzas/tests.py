@@ -452,6 +452,23 @@ class DepositoEnEvolucionTests(TestCase):
         self.assertEqual(total, Decimal('5000.00'))
 
 
+def tarjetas_evolucion(hogar, año):
+    """Las tarjetas mes a mes de Evolución de un año, con sus cifras a mano."""
+    from . import evolucion
+    filas = evolucion.meses(hogar, evolucion.leer(hogar, evolucion.Ventana(año)))
+    for f in filas:
+        f.update({c['metrica']: c['valor'] for c in f['cifras']})
+        f['ahorro_neto'] = f['cifras'][0]['cambio']
+        f['celdas'] = f['celdas'] + f['vacias']
+    return filas
+
+
+def flujos_evolucion(hogar, año):
+    from . import evolucion
+    ts = evolucion.Ventana(año).ts[1:]
+    return evolucion.flujos_de(hogar, ts), ts
+
+
 class DepositoEnTablaEvolucionTests(TestCase):
     """El depósito debe aparecer como celda propia en la tabla de Evolución y
     sumar al patrimonio del mes, sin que el usuario registre su saldo."""
@@ -468,15 +485,14 @@ class DepositoEnTablaEvolucionTests(TestCase):
         SaldoRealFondo.objects.create(fondo=fondo, año=self.year, mes=1, saldo=Decimal('10000'))
 
     def test_celda_de_deposito_y_patrimonio(self):
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
         dep = Inversion.objects.create(
             usuario=self.user, nombre='Depo', tipo='DEPOSITO',
             deposito_tipo_interes=Decimal('0'), deposito_frecuencia='anual')
         MovimientoInversion.objects.create(
-            inversion=dep, fecha=datetime.date(self.year, 1, 10), tipo='COMPRA',
+            inversion=dep, fecha=datetime.date(self.year, 1, 1), tipo='COMPRA',
             cantidad=Decimal('6000'), precio_unitario=Decimal('1'))
 
-        _, filas = _construir_tabla(self.hogar, self.year, _flujos_por_mes(self.hogar, self.year))
+        filas = tarjetas_evolucion(self.hogar, self.year)
         fila_enero = next(f for f in filas if f['mes'] == 1)
         # El depósito aparece como celda propia con su valor
         self.assertEqual(len(fila_enero['celdas_depositos']), 1)
@@ -492,7 +508,7 @@ class DepositoEnTablaEvolucionTests(TestCase):
             usuario=self.user, nombre='DepoDistrib', tipo='DEPOSITO',
             deposito_tipo_interes=Decimal('0'), deposito_frecuencia='anual')
         MovimientoInversion.objects.create(
-            inversion=dep, fecha=datetime.date(self.year, 1, 10), tipo='COMPRA',
+            inversion=dep, fecha=datetime.date(self.year, 1, 1), tipo='COMPRA',
             cantidad=Decimal('3000'), precio_unitario=Decimal('1'))
         self.client.force_login(self.user)
         resp = self.client.get(reverse('finanzas:listar_fondos'))
@@ -515,7 +531,6 @@ class DepositoVinculadoAFondoTests(TestCase):
 
     def test_deposito_vinculado_no_duplica_y_manda_sobre_el_saldo_manual(self):
         from .models import FondoFamiliar, SaldoRealFondo
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
 
         fondo = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Depósito Revolut', tipo_fondo='ahorro')
         # Saldo manual antiguo que debe quedar ignorado
@@ -524,10 +539,10 @@ class DepositoVinculadoAFondoTests(TestCase):
             usuario=self.user, nombre='Depo', tipo='DEPOSITO', fondo=fondo,
             deposito_tipo_interes=Decimal('0'), deposito_frecuencia='anual')
         MovimientoInversion.objects.create(
-            inversion=dep, fecha=datetime.date(self.year, 1, 5), tipo='COMPRA',
+            inversion=dep, fecha=datetime.date(self.year, 1, 1), tipo='COMPRA',
             cantidad=Decimal('6000'), precio_unitario=Decimal('1'))
 
-        _, filas = _construir_tabla(self.hogar, self.year, _flujos_por_mes(self.hogar, self.year))
+        filas = tarjetas_evolucion(self.hogar, self.year)
         enero = next(f for f in filas if f['mes'] == 1)
         celda = next(c for c in enero['celdas'] if c['fondo'].id == fondo.id)
         self.assertTrue(celda['auto_deposito'])
@@ -538,15 +553,14 @@ class DepositoVinculadoAFondoTests(TestCase):
         self.assertEqual(enero['liquidez'], Decimal('6000.00'))
 
     def test_deposito_sin_fondo_suma_en_liquidez_como_tarjeta(self):
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
         dep = Inversion.objects.create(
             usuario=self.user, nombre='Suelto', tipo='DEPOSITO',
             deposito_tipo_interes=Decimal('0'), deposito_frecuencia='anual')
         MovimientoInversion.objects.create(
-            inversion=dep, fecha=datetime.date(self.year, 1, 5), tipo='COMPRA',
+            inversion=dep, fecha=datetime.date(self.year, 1, 1), tipo='COMPRA',
             cantidad=Decimal('2000'), precio_unitario=Decimal('1'))
 
-        _, filas = _construir_tabla(self.hogar, self.year, _flujos_por_mes(self.hogar, self.year))
+        filas = tarjetas_evolucion(self.hogar, self.year)
         enero = next(f for f in filas if f['mes'] == 1)
         self.assertEqual(len(enero['celdas_depositos']), 1)
         self.assertEqual(enero['liquidez'], Decimal('2000.00'))
@@ -707,7 +721,6 @@ class EvolucionUsaSaldoRealTests(TestCase):
             hogar=self.hogar, nombre='Depo Revolut', tipo_fondo='ahorro')
 
     def test_mes_en_curso_muestra_el_saldo_real_no_el_proyectado(self):
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
         dep = Inversion.objects.create(
             usuario=self.user, nombre='Depo', tipo='DEPOSITO', fondo=self.fondo,
             deposito_tipo_interes=Decimal('2.07'), deposito_frecuencia='diaria',
@@ -716,8 +729,7 @@ class EvolucionUsaSaldoRealTests(TestCase):
             inversion=dep, fecha=self.hoy - datetime.timedelta(days=200),
             tipo='COMPRA', cantidad=Decimal('6000'), precio_unitario=Decimal('1'))
 
-        _, filas = _construir_tabla(self.hogar, self.hoy.year,
-                                    _flujos_por_mes(self.hogar, self.hoy.year))
+        filas = tarjetas_evolucion(self.hogar, self.hoy.year)
         actual = next(f for f in filas if f['mes'] == self.hoy.month)
         celda = next(c for c in actual['celdas'] if c['fondo'].id == self.fondo.id)
         # Exactamente el saldo real indicado, sin interés proyectado a fin de mes
@@ -764,8 +776,8 @@ class CierreMensualEvolucionTests(TestCase):
         )
 
     def _ingresos_por_mes(self):
-        from .views_evolucion import _flujos_por_mes
-        flujos = _flujos_por_mes(self.hogar, self.año)
+        from .cierres import flujos_del_anio
+        flujos = flujos_del_anio(self.hogar, self.año)
         return {m: flujos[m]['ingreso_base_hogar'] for m in flujos}
 
     def _subir_sueldo(self, importe):
@@ -818,18 +830,18 @@ class CierreMensualEvolucionTests(TestCase):
 
     def test_un_gasto_nuevo_no_cambia_el_ahorro_esperado_del_pasado(self):
         from .models import CategoriaGasto, PartidaGasto
-        from .views_evolucion import _flujos_por_mes
+        from .cierres import flujos_del_anio
         if not self.mes_cerrado:
             self.skipTest('En enero no hay ningún mes cerrado de este año')
 
-        antes = _flujos_por_mes(self.hogar, self.año)[self.mes_cerrado]['total_gastos_all']
+        antes = flujos_del_anio(self.hogar, self.año)[self.mes_cerrado]['total_gastos_all']
 
         cat = CategoriaGasto.objects.create(hogar=self.hogar, nombre='Vivienda', tipo='fijo')
         PartidaGasto.objects.create(
             hogar=self.hogar, categoria=cat, nombre='Hipoteca',
             importe=Decimal('900'), periodicidad='mensual', activo=True)
 
-        despues = _flujos_por_mes(self.hogar, self.año)
+        despues = flujos_del_anio(self.hogar, self.año)
         self.assertEqual(despues[self.mes_cerrado]['total_gastos_all'], antes)
         self.assertGreater(despues[self.hoy.month]['total_gastos_all'], antes)
 
@@ -1120,13 +1132,13 @@ class MesCerradoEnTodaLaAppTests(TestCase):
         self.assertEqual(d['tasa_ahorro'], esperado)
 
     def test_evolucion_y_distribucion_dan_la_misma_cifra_del_mes_cerrado(self):
-        from .views_evolucion import _flujos_por_mes
+        from .cierres import flujos_del_anio
         if not self.mes_cerrado:
             self.skipTest('En enero no hay ningún mes cerrado de este año')
 
         self._subir_gasto()
 
-        evo = _flujos_por_mes(self.hogar, self.año)[self.mes_cerrado]
+        evo = flujos_del_anio(self.hogar, self.año)[self.mes_cerrado]
         dist = self.client.get(
             f'{reverse("finanzas:vista_distribucion")}?mes={self.mes_cerrado}&anio={self.año}'
         ).context['d']
@@ -1721,12 +1733,15 @@ class RitmoRealTests(SimpleTestCase):
     def _analizar(self, saldos, flujos=None):
         """`saldos`: {mes: saldo}. El mismo valor sirve de liquidez y de
         patrimonio salvo que un test necesite distinguirlos."""
-        from .analisis_evolucion import analizar
-        datos = {m: (Decimal(str(v)), Decimal(str(v))) for m, v in saldos.items()}
-        flujos = flujos or {m: self._flujo() for m in range(1, 13)}
+        from .analisis_evolucion import analizar_ventana
+        t = lambda m: self.AÑO * 12 + m - 1
+        datos = {t(m): (Decimal(str(v)), Decimal(str(v))) for m, v in saldos.items()}
+        flujos = {t(m): f for m, f in (flujos or {m: self._flujo() for m in range(1, 13)}).items()}
+        for m in range(1, 13):
+            datos.setdefault(t(m), (None, None))
         ultimo = Decimal(str(saldos[max(saldos)]))
-        return analizar(datos, flujos, self.AÑO,
-                        base_liquidez=ultimo, base_patrimonio=ultimo, hoy=self.HOY)
+        return analizar_ventana(datos, flujos, sorted(datos),
+                                base_liquidez=ultimo, base_patrimonio=ultimo, hoy=self.HOY)
 
     def test_el_gasto_real_es_el_ingreso_menos_lo_ahorrado(self):
         # Ahorra 1.000 € al mes con 3.000 € de ingreso → gasta 2.000 €.
@@ -1860,9 +1875,9 @@ class RitmoRealEnLaVistaTests(TestCase):
         self.assertEqual(analisis['horizontes'], [1, 2, 5, 10])
         self.assertIn('liquidez', analisis)
         self.assertIn('patrimonio', analisis)
-        self.assertContains(resp, 'evo-analisis-data')
+        self.assertContains(resp, 'evo-analisis')
 
-    def test_guardar_un_saldo_devuelve_el_ritmo_recalculado(self):
+    def test_guardar_un_saldo_cambia_las_cifras_al_volver_a_leer(self):
         self.client.force_login(self.user)
         resp = self.client.post(
             reverse('finanzas:registrar_saldo_fondo'),
@@ -1870,8 +1885,9 @@ class RitmoRealEnLaVistaTests(TestCase):
              'año': self.hoy.year, 'saldo': '99000'},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
-        self.assertEqual(resp.status_code, 200)
-        self.assertIn('analisis', resp.json()['estado'])
+        self.assertEqual(resp.json(), {'ok': True, 'valor': 99000.0})
+        metricas = self.client.get(reverse('finanzas:vista_evolucion')).context['metricas']
+        self.assertEqual(metricas['liquidez']['valor'], Decimal('99000'))
 
     def test_el_cierre_guarda_tambien_lo_que_estaba_presupuestado(self):
         """Sin esto, 'lo presupuestado originalmente' se recalcularía con la
@@ -2853,7 +2869,7 @@ class BalanceDeUnaPropiedadTests(TestCase):
 
     def test_la_pantalla_enseña_el_desglose(self):
         self.movimiento('IBI', '-520', 'IBI', 5)
-        respuesta = self.client.get(reverse('finanzas:listar_propiedades'))
+        respuesta = self.client.get(reverse('finanzas:listar_propiedades'), {'anio': 2026})
 
         ficha = respuesta.context['propiedades_con_venta'][0]['costes']
         self.assertEqual(ficha['real_anual'], Decimal('520'))
@@ -4636,8 +4652,7 @@ class SaldoSinApuntarTests(TestCase):
         SaldoRealFondo.objects.create(fondo=self.provision, año=self.year, mes=9, saldo=Decimal('3100'))
 
     def _filas(self):
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
-        _, filas = _construir_tabla(self.hogar, self.year, _flujos_por_mes(self.hogar, self.year))
+        filas = tarjetas_evolucion(self.hogar, self.year)
         return {f['mes']: f for f in filas}
 
     def test_el_mes_sin_apuntar_arrastra_el_ultimo_saldo(self):
@@ -4655,23 +4670,23 @@ class SaldoSinApuntarTests(TestCase):
         self.assertIsNone(filas[10]['ahorro_neto'])
 
     def test_el_resumen_y_el_grafico_cuentan_lo_mismo(self):
-        from .views_evolucion import _liquidez_patrimonio_por_mes
-        datos = _liquidez_patrimonio_por_mes(self.hogar, self.year)
-        self.assertEqual(datos[8][0], Decimal('4500'))
-        self.assertEqual(datos[10], (None, None))
+        from . import evolucion
+        serie = evolucion.leer(self.hogar, evolucion.Ventana(self.year))['metricas']['liquidez']['serie']
+        # El primer punto es el diciembre anterior.
+        self.assertEqual(serie[8], Decimal('4500'))
+        self.assertIsNone(serie[10])
 
     def test_enero_se_compara_con_diciembre_del_año_anterior(self):
         from .models import SaldoRealFondo
         SaldoRealFondo.objects.create(fondo=self.nomina, año=self.year, mes=12, saldo=Decimal('2000'))
         SaldoRealFondo.objects.create(fondo=self.nomina, año=self.year + 1, mes=1, saldo=Decimal('2400'))
-        from .views_evolucion import _construir_tabla, _flujos_por_mes
-        _, filas = _construir_tabla(self.hogar, self.year + 1, _flujos_por_mes(self.hogar, self.year + 1))
+        filas = tarjetas_evolucion(self.hogar, self.year + 1)
         enero = next(f for f in filas if f['mes'] == 1)
         # Diciembre: 2000 + la provisión arrastrada (3100); enero igual con 2400.
         self.assertEqual(enero['ahorro_neto'], Decimal('400'))
 
     def test_el_crecimiento_del_año_no_cuenta_los_depositos_como_ahorro(self):
-        from .views_evolucion import _calcular_resumen, _flujos_por_mes
+        from . import evolucion
         from .models import SaldoRealFondo
         SaldoRealFondo.objects.create(fondo=self.nomina, año=self.year, mes=1, saldo=Decimal('1000'))
         SaldoRealFondo.objects.create(fondo=self.provision, año=self.year, mes=1, saldo=Decimal('3000'))
@@ -4681,9 +4696,9 @@ class SaldoSinApuntarTests(TestCase):
         MovimientoInversion.objects.create(
             inversion=dep, fecha=datetime.date(self.year - 1, 12, 1), tipo='COMPRA',
             cantidad=Decimal('50000'), precio_unitario=Decimal('1'))
-        resumen = _calcular_resumen(self.hogar, self.year, _flujos_por_mes(self.hogar, self.year))
+        liquidez = evolucion.leer(self.hogar, evolucion.Ventana(self.year))['metricas']['liquidez']
         # Septiembre (último mes con saldos): 2100 + 3100 + 50000; enero: 1000 + 3000 + 50000.
-        self.assertEqual(resumen['crecimiento_liquidez_ytd'], Decimal('1200'))
+        self.assertEqual(liquidez['cambio'], Decimal('1200'))
 
 
 class AlquilerDePropiedadTests(TestCase):
@@ -5769,14 +5784,13 @@ class HipotecaPropiedadTests(TestCase):
         self.assertTrue(Hipoteca.objects.filter(pk=ajena.pk).exists())
 
     def test_evolucion_lee_la_deuda_del_cuadro(self):
+        from finanzas.evolucion import Casas, t_de
         from finanzas.models import HistorialPropiedad
-        from finanzas.views_evolucion import _construir_tabla_propiedades
         h = self.hipoteca()
         HistorialPropiedad.objects.create(propiedad=self.piso, año=2025, mes=3,
                                           valor_mercado=Decimal('425000'), deuda_hipotecaria=Decimal('1'))
-        _, filas = _construir_tabla_propiedades(self.hogar, 2025)
-        marzo = next(f for f in filas if f['mes'] == 3)
-        self.assertEqual(marzo['celdas'][0]['deuda'], h.saldo_a(datetime.date(2025, 3, 31)))
+        celda, = Casas(self.hogar).del_mes(t_de(2025, 3))
+        self.assertEqual(celda['deuda'], h.saldo_a(datetime.date(2025, 3, 31)))
 
 
 class AlquilerConHipotecaDeclaradaTests(TestCase):
@@ -5959,7 +5973,7 @@ class IngresosPorMiembroTests(TestCase):
         from types import SimpleNamespace
         flujos = {}
         for mes in range(1, 13):
-            flujos[mes] = {
+            flujos[2026 * 12 + mes - 1] = {
                 'ingreso_base_hogar': Decimal('3000'),
                 'datos_miembros': [
                     {'miembro': SimpleNamespace(user=ana), 'ingreso_base': Decimal('2000')},
@@ -5970,31 +5984,32 @@ class IngresosPorMiembroTests(TestCase):
 
     def test_solo_hasta_el_mes_en_curso_y_cuadra_con_el_cierre(self):
         import datetime
-        from .views_evolucion import _ingresos_por_miembro
+        from .views_evolucion import ingresos_por_miembro
         ana = User.objects.create_user('ana_ipm', first_name='Ana')
         luis = User.objects.create_user('luis_ipm', first_name='Luis')
         flujos = self._flujos(ana, luis)
         # Marzo cerrado con más ingreso del que dice el motor hoy.
-        flujos[3]['ingreso_base_hogar'] = Decimal('6000')
+        flujos[2026 * 12 + 2]['ingreso_base_hogar'] = Decimal('6000')
 
-        r = _ingresos_por_miembro(flujos, 2026, hoy=datetime.date(2026, 4, 15))
+        r = ingresos_por_miembro(flujos, list(flujos), hoy=datetime.date(2026, 4, 15))
 
         self.assertEqual(r['num_meses'], 4)
-        self.assertEqual(r['hasta_mes'], 'abril')
+        self.assertEqual(r['hasta'], 'abr 2026')
         self.assertEqual(r['total'], Decimal('15000'))
         a = next(m for m in r['miembros'] if m['nombre'] == 'Ana')
-        self.assertEqual(a['meses'][2], Decimal('4000'))
-        self.assertIsNone(a['meses'][4])
+        self.assertEqual(a['meses'][2026 * 12 + 2], Decimal('4000'))
+        self.assertIsNone(a['meses'][2026 * 12 + 4])
         self.assertEqual(a['total'], Decimal('10000'))
         self.assertEqual(a['media'], Decimal('2500'))
         self.assertTrue(a['barras'][11]['futuro'])
 
     def test_año_futuro_no_tiene_ingresos(self):
         import datetime
-        from .views_evolucion import _ingresos_por_miembro
+        from .views_evolucion import ingresos_por_miembro
         ana = User.objects.create_user('ana_ipm2')
         luis = User.objects.create_user('luis_ipm2')
-        r = _ingresos_por_miembro(self._flujos(ana, luis), 2027, hoy=datetime.date(2026, 4, 1))
+        flujos = self._flujos(ana, luis)
+        r = ingresos_por_miembro(flujos, list(flujos), hoy=datetime.date(2025, 4, 1))
         self.assertEqual(r['miembros'], [])
 
 
@@ -6196,20 +6211,20 @@ class RepartoCerradoNoCambiaHaciaAtrasTests(TestCase):
         self.assertEqual(sum(self._aportes(hoy).values()), Decimal('3000'))
 
     def test_subir_un_sueldo_no_mueve_el_ingreso_por_persona_del_pasado(self):
-        from .views_evolucion import _flujos_por_mes, _ingresos_por_miembro
+        from .views_evolucion import ingresos_por_miembro
 
         self._cerrado()  # congela el mes
         fuente = self.fuentes[self.adrian.id]
         fuente.importe_declarado = Decimal('72000')
         fuente.save()
 
-        r = _ingresos_por_miembro(_flujos_por_mes(self.hogar, self.año), self.año)
-        por_nombre = {m['nombre']: m['meses'][self.mes - 1] for m in r['miembros']}
+        r = ingresos_por_miembro(*flujos_evolucion(self.hogar, self.año))
+        por_nombre = {m['nombre']: m['meses'][self.año * 12 + self.mes - 1] for m in r['miembros']}
         self.assertEqual(por_nombre, {'Irene': Decimal('6000'), 'Adrian': Decimal('3000')})
 
     def test_declarar_el_ingreso_de_un_mes_cerrado_solo_corrige_el_ingreso(self):
         from .models import AjusteIngresoMensual
-        from .views_evolucion import _flujos_por_mes, _ingresos_por_miembro
+        from .views_evolucion import ingresos_por_miembro
 
         antes = self._cerrado().context['d']
         aportes = self._aportes(antes)
@@ -6225,15 +6240,15 @@ class RepartoCerradoNoCambiaHaciaAtrasTests(TestCase):
         self.assertEqual(self._aportes(d), aportes)
 
         # Evolución dice lo mismo que lo declarado en Distribución.
-        r = _ingresos_por_miembro(_flujos_por_mes(self.hogar, self.año), self.año)
-        por_nombre = {m['nombre']: m['meses'][self.mes - 1] for m in r['miembros']}
+        r = ingresos_por_miembro(*flujos_evolucion(self.hogar, self.año))
+        por_nombre = {m['nombre']: m['meses'][self.año * 12 + self.mes - 1] for m in r['miembros']}
         self.assertEqual(por_nombre, {'Irene': Decimal('6000'), 'Adrian': Decimal('3500')})
 
     def test_un_cierre_antiguo_sin_detalle_no_reparte_lo_declarado(self):
         """Mes cerrado antes de guardar el detalle: el total registrado manda,
         pero la diferencia no se le carga a quien declaró lo que cobró."""
         from .models import AjusteIngresoMensual, CierreMensual
-        from .views_evolucion import _flujos_por_mes, _ingresos_por_miembro
+        from .views_evolucion import ingresos_por_miembro
 
         AjusteIngresoMensual.objects.create(
             fuente=self.fuentes[self.irene.id], año=self.año, mes=self.mes,
@@ -6242,6 +6257,6 @@ class RepartoCerradoNoCambiaHaciaAtrasTests(TestCase):
         CierreMensual.objects.create(hogar=self.hogar, año=self.año, mes=self.mes,
                                      ingreso=Decimal('8000'), gastos=Decimal('0'))
 
-        r = _ingresos_por_miembro(_flujos_por_mes(self.hogar, self.año), self.año)
-        por_nombre = {m['nombre']: m['meses'][self.mes - 1] for m in r['miembros']}
+        r = ingresos_por_miembro(*flujos_evolucion(self.hogar, self.año))
+        por_nombre = {m['nombre']: m['meses'][self.año * 12 + self.mes - 1] for m in r['miembros']}
         self.assertEqual(por_nombre, {'Irene': Decimal('6000'), 'Adrian': Decimal('2000')})

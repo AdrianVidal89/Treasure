@@ -1,160 +1,118 @@
 {% extends "base.html" %}
-{% load custom_filters %}
 {% load l10n custom_filters %}
-{% block title %}Evolución Patrimonial - Treasure{% endblock %}
+{% block title %}Evolución - Treasure{% endblock %}
 {% block body_class %}dashboard-background{% endblock %}
 
 {% block content %}
 <style>
-:root { --cell-w: 110px; }
-.evo-wrap { padding: 24px; max-width: 100%; overflow-x: auto; }
-.evo-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px; }
-.evo-header h1 { margin: 0; font-size: 1.7rem; font-weight: 700; }
-
-/* Selector año */
-.año-selector { display: flex; gap: 8px; align-items: center; }
-.año-selector select { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-color); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
-
-/* Tarjetas resumen */
-.resumen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
-.resumen-card { padding: 22px; }
-.resumen-card .sub { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
-.resumen-card .crecimiento { font-size: 0.85rem; margin-top: 8px; display: flex; align-items: center; gap: 6px; }
+.evo { padding: 24px; max-width: 1100px; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.evo-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.evo-cab h1 { margin: 0; font-size: 1.7rem; font-weight: 700; }
+.evo-cab select, .evo-rent select { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-color); border-radius: 10px; padding: 9px 12px; font-size: 0.9rem; min-height: 40px; }
 .pos { color: var(--success); } .neg { color: var(--danger); } .neu { color: var(--muted); }
+.evo-panel { padding: 22px; margin-bottom: 18px; }
+.evo h2 { margin: 0; font-size: 1.05rem; color: var(--text-color); }
 
-.resumen-card .objetivo { font-size: 0.85rem; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; align-items: flex-start; gap: 7px; line-height: 1.35; }
-.resumen-card .objetivo.oculto { display: none; }
-.resumen-card .objetivo .icon { flex-shrink: 0; margin-top: 1px; }
+/* Las tres lecturas: cifra y selector del gráfico a la vez. Lo demás de la
+   página enseña siempre la elegida. */
+.evo-cifras { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.evo-cifra { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: var(--text-color); cursor: pointer; font: inherit; min-width: 0; transition: transform var(--t-pulsar) var(--salida); touch-action: manipulation; }
+.evo-cifra:active { transform: scale(0.97); }
+.evo-cifra[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--primary-color) 45%, transparent); }
+.evo-cifra .nom { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.evo-cifra[aria-pressed="true"] .nom { color: var(--primary-color); }
+.evo-cifra .val { font-size: 1.55rem; font-weight: 740; letter-spacing: -0.02em; line-height: 1.15; }
+.evo-cifra .cam { font-size: 0.8rem; font-weight: 600; }
+.evo-cifra .que { font-size: 0.74rem; color: var(--muted); }
+.evo-frase { margin: 12px 0 0; font-size: 0.86rem; line-height: 1.5; color: var(--muted); }
+.evo-frase:empty { display: none; }
 
-/* Gráfico esperado vs. real */
-:root { --schneider-green: var(--success-2); }
-.evo-chart-panel { padding: 22px; margin-bottom: 32px; }
-.evo-chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
-.evo-chart-head h3 { margin: 0 0 4px; font-size: 1.05rem; color: var(--text-color); }
-.evo-chart-sub { margin: 0; font-size: 0.78rem; color: var(--muted); max-width: 52ch; }
-.evo-chart-toggle { display: flex; gap: 6px; background: var(--app-bg); border: 1px solid var(--border-strong); border-radius: 10px; padding: 4px; }
-.evo-toggle-btn { border: none; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 600; padding: 7px 14px; border-radius: 7px; cursor: pointer; transition: all var(--ease); }
-.evo-toggle-btn.active { background: var(--primary-color); color: var(--on-primary); }
-.evo-chart-body { position: relative; }
-#evo-chart-svg { width: 100%; height: 300px; display: block; }
-.evo-chart-legend { display: flex; gap: 18px; margin-top: 10px; font-size: 0.76rem; color: var(--muted); flex-wrap: wrap; }
-.leg-item { display: flex; align-items: center; gap: 6px; }
-.leg-swatch { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
-.leg-esperado { background: repeating-linear-gradient(90deg, var(--muted) 0 6px, transparent 6px 10px); }
-.leg-real { background: var(--schneider-green); height: 4px; }
+/* Gráfico */
+.evo-graf { position: relative; }
+#evo-svg { width: 100%; height: 280px; display: block; color: var(--text-color); touch-action: pan-y; }
+.evo-leyenda { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; font-size: 0.76rem; color: var(--muted); }
+.evo-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.evo-leyenda i { width: 16px; height: 3px; border-radius: 2px; background: var(--primary-color); }
+.evo-leyenda .plan i { background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 9px); }
+.evo-leyenda .hueco i { width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary-color); }
+.evo-globo { position: absolute; pointer-events: none; z-index: 20; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 11px; font-size: 0.78rem; box-shadow: var(--shadow); opacity: 0; white-space: nowrap; }
+.evo-globo.visible { opacity: 1; }
+.evo-globo b { display: block; margin-bottom: 3px; }
+.evo-globo div { display: flex; justify-content: space-between; gap: 14px; }
 
-/* Animación de trazado de la línea real */
-.evo-linea-real { stroke-dasharray: var(--dash); stroke-dashoffset: var(--dash); animation: evo-draw 1.1s ease-out forwards; }
-@keyframes evo-draw { to { stroke-dashoffset: 0; } }
-.evo-area-real { opacity: 0; animation: evo-fade 0.9s ease-out 0.5s forwards; }
-@keyframes evo-fade { to { opacity: 1; } }
-.evo-punto-real { opacity: 0; animation: evo-fade 0.3s ease-out forwards; }
+/* La métrica elegida manda: cada cifra que depende de ella está pintada tres
+   veces y solo se ve la suya. */
+.evo[data-metrica="liquidez"] .m:not(.m-liquidez),
+.evo[data-metrica="patrimonio"] .m:not(.m-patrimonio),
+.evo[data-metrica="total"] .m:not(.m-total) { display: none; }
 
-/* Tooltip */
-.evo-tooltip {
-    position: absolute; pointer-events: none; z-index: 20;
-    background: var(--surface); border: 1px solid var(--border-strong);
-    border-radius: 10px; padding: 8px 11px; font-size: 0.75rem;
-    color: var(--text-color); box-shadow: 0 6px 20px rgba(17,26,51,.16);
-    opacity: 0; transform: translate(-50%, -112%); transition: opacity .12s;
-    white-space: nowrap; min-width: 90px;
-}
-.evo-tooltip.visible { opacity: 1; }
-.evo-tooltip .tt-mes { font-weight: 700; margin-bottom: 4px; }
-.evo-tooltip .tt-row { display: flex; justify-content: space-between; gap: 12px; }
-.evo-tooltip .tt-real { color: var(--schneider-green); font-weight: 600; }
-.evo-tooltip .tt-esp { color: var(--muted); }
-.evo-chart-empty { padding: 40px 10px; text-align: center; color: var(--muted); font-size: 0.85rem; }
-.evo-ing-panel { padding: 20px 22px; margin-bottom: 32px; }
-.evo-ing-lista { display: flex; flex-direction: column; gap: 4px; }
-.evo-ing-fila { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; align-items: center; gap: 16px; padding: 8px 0; border-top: 1px solid var(--border); }
-.evo-ing-fila:first-child { border-top: none; }
-.evo-ing-quien { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.evo-ing-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--uc); flex-shrink: 0; }
-.evo-ing-nombre { font-size: 0.88rem; font-weight: 600; color: var(--text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.evo-ing-barras { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 52px; align-items: end; }
-.evo-ing-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 14px; }
-.evo-ing-bar { width: 100%; max-width: 22px; min-height: 2px; border-radius: 4px 4px 1px 1px; background: color-mix(in srgb, var(--uc) 75%, transparent); transition: background .15s; }
-.evo-ing-col:hover .evo-ing-bar { background: var(--uc); }
-.evo-ing-futuro .evo-ing-bar { background: transparent; }
-.evo-ing-futuro .evo-ing-mes { opacity: .45; }
-.evo-ing-mes { position: absolute; bottom: 0; font-size: 0.58rem; color: var(--muted); line-height: 1; }
-.evo-ing-total { display: flex; flex-direction: column; align-items: flex-end; }
-.evo-ing-val { font-size: 1rem; font-weight: 700; color: var(--text-color); font-variant-numeric: tabular-nums; }
-.evo-ing-sub { font-size: 0.7rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) {
-    .evo-ing-fila { grid-template-columns: 1fr auto; gap: 6px 12px; }
-    .evo-ing-barras { grid-column: 1 / -1; grid-row: 2; }
-}
+.evo-aviso-mes { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 18px; border-radius: 14px; background: color-mix(in srgb, var(--oro) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--oro) 35%, transparent); font-size: 0.88rem; }
 
-/* Ritmo real (medias/medianas vs presupuesto) y proyección */
-.evo-analisis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 32px; align-items: start; }
-.evo-analisis-panel { padding: 22px; }
-.evo-rent { display: flex; align-items: center; gap: 8px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); white-space: nowrap; }
-.evo-rent select { background: var(--app-bg); border: 1px solid var(--border-strong); color: var(--text-color); border-radius: 8px; padding: 7px 10px; font-size: 0.78rem; font-weight: 500; text-transform: none; letter-spacing: 0; }
-.mini-tabla { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
-.mini-tabla th { font-size: 0.62rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); text-align: right; padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.mini-tabla td { padding: 11px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--text-color) 6%, transparent); }
-.mini-tabla th:first-child, .mini-tabla td:first-child { text-align: left; }
-.mini-tabla tbody tr:last-child td { border-bottom: none; }
-.mini-tabla .concepto { font-weight: 600; color: var(--text-color); }
-.mini-tabla .plan { color: var(--muted); }
-.mini-tabla .destacado { color: var(--primary-color); font-weight: 700; }
-.mini-tabla-wrap { overflow-x: auto; }
-.desvio-pct { display: block; font-size: 0.64rem; opacity: 0.75; }
-.ritmo-sub { font-size: 0.64rem; font-weight: 500; text-transform: none; letter-spacing: 0; opacity: 0.8; display: block; }
-.evo-tasa { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.78rem; color: var(--muted); }
-.evo-tasa strong { color: var(--text-color); }
+/* Tu mes típico */
+.evo-tipico { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.evo-tipico > div { min-width: 0; }
+.evo-tipico .nom { font-size: 0.8rem; color: var(--muted); }
+.evo-tipico .val { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; }
+.evo-tipico .sub { font-size: 0.74rem; color: var(--muted); }
+.evo-nota { font-size: 0.78rem; color: var(--muted); line-height: 1.5; margin: 12px 0 0; }
 
-/* Recomendaciones sobre el presupuesto */
-.evo-avisos { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
-.evo-aviso { display: flex; gap: 9px; align-items: flex-start; font-size: 0.78rem; line-height: 1.4; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); border-left-width: 3px; background: color-mix(in srgb, var(--app-bg) 60%, transparent); }
-.evo-aviso .icon { flex-shrink: 0; margin-top: 1px; }
-.evo-aviso--ok { border-left-color: var(--success); }
-.evo-aviso--ok .icon { color: var(--success); }
-.evo-aviso--aviso { border-left-color: var(--warning); }
-.evo-aviso--aviso .icon { color: var(--warning); }
-.evo-aviso--info { border-left-color: var(--info); }
-.evo-aviso--info .icon { color: var(--info); }
+/* Lo que se despliega */
+.evo-mas { border-top: 1px solid var(--border); }
+.evo-mas:first-of-type { margin-top: 16px; }
+.evo-mas > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; min-height: 46px; font-size: 0.88rem; font-weight: 600; color: var(--text-color); }
+.evo-mas > summary::-webkit-details-marker { display: none; }
+.evo-mas > summary::after, .evo-mes > summary::after { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); flex-shrink: 0; margin: -4px 4px 0 12px; }
+.evo-mas[open] > summary::after, .evo-mes[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.evo-mas-cuerpo { padding: 2px 0 16px; }
+.evo-tabla-marco { overflow-x: auto; }
+.evo-tabla { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+.evo-tabla th { font-size: 0.72rem; font-weight: 600; color: var(--muted); text-align: right; padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.evo-tabla td { padding: 9px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.evo-tabla tr:last-child td { border-bottom: none; }
+.evo-tabla th:first-child, .evo-tabla td:first-child { text-align: left; font-weight: 600; white-space: normal; }
+.evo-tabla td a { color: var(--primary-color); text-decoration: none; }
+.evo-tabla .plan { color: var(--muted); }
+.evo-tabla small { display: block; font-weight: 500; color: var(--muted); }
+.evo-consejo { font-size: 0.83rem; line-height: 1.5; margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--border-strong); }
+.evo-consejo.ok { border-color: var(--success); } .evo-consejo.aviso { border-color: var(--oro); }
+.evo-rent { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); margin-bottom: 8px; }
 
-/* Detalle mes a mes (plegado por defecto: el resumen es lo que importa) */
-.evo-detalle { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
-.evo-detalle > summary { list-style: none; cursor: pointer; font-size: 0.75rem; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.evo-detalle > summary::-webkit-details-marker { display: none; }
-.evo-detalle > summary::after { content: '⌄'; transition: transform var(--ease); }
-.evo-detalle[open] > summary::after { transform: rotate(180deg); }
-.evo-detalle > summary:hover { color: var(--text-color); }
-.evo-detalle .mini-tabla { margin-top: 10px; }
-.evo-analisis-vacio { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 8px 0 0; }
-@media (max-width: 560px) {
-    /* En móvil las tablas se aprietan para que el desvío —la columna que dice
-       si hay que corregir el presupuesto— entre sin tener que desplazarlas. */
-    .evo-analisis-panel { padding: 18px 14px; }
-    .mini-tabla { font-size: 0.74rem; }
-    .mini-tabla th { font-size: 0.56rem; }
-    .mini-tabla th, .mini-tabla td { padding: 8px 3px; }
-    /* El nombre del escenario puede partirse en dos líneas: lo que no puede
-       quedarse fuera son los años de la proyección. */
-    .mini-tabla td:first-child { white-space: normal; }
-}
-.evo-analisis-nota { font-size: 0.72rem; color: var(--muted); line-height: 1.45; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-.evo-analisis-nota strong { color: var(--text-color); }
+/* Ingresos por persona */
+.evo-ing { display: grid; grid-template-columns: minmax(90px, 150px) 1fr auto; align-items: center; gap: 16px; padding: 8px 0; }
+.evo-ing .quien { font-weight: 600; font-size: 0.88rem; }
+.evo-ing .barras { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; height: 44px; align-items: end; }
+.evo-ing .barras i { min-height: 2px; border-radius: 4px 4px 1px 1px; background: var(--uc); opacity: 0.8; }
+.evo-ing .barras i.futuro { opacity: 0.15; }
+.evo-ing .tot { text-align: right; font-weight: 700; }
+.evo-ing .tot small { display: block; font-weight: 500; color: var(--muted); }
 
-/* Tabla (se usa solo para la sección de Inmuebles) */
-.evo-table-wrap { overflow-x: auto; border-radius: var(--radius-xl); background: var(--app-bg); border: 1px solid var(--border); }
-.evo-table { border-collapse: collapse; width: 100%; min-width: max-content; font-size: 0.82rem; }
-.evo-table th { background: var(--surface); color: var(--muted); font-size: 0.7rem; font-weight: 600; text-transform: uppercase; padding: 12px 14px; text-align: right; white-space: nowrap; position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--border); }
-.evo-table th:first-child { text-align: left; position: sticky; left: 0; z-index: 20; background: var(--surface); }
-.evo-table td { padding: 12px 14px; border-bottom: 1px solid color-mix(in srgb, var(--text-color) 6%, transparent); text-align: right; white-space: nowrap; vertical-align: middle; font-variant-numeric: tabular-nums; }
-.evo-table tr:last-child td { border-bottom: none; }
-.evo-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--app-bg); z-index: 5; font-weight: 600; color: var(--text-color); }
-.evo-table tr:hover td { background: color-mix(in srgb, var(--primary-color) 5%, var(--dark-bg)); }
-.evo-table tr:hover td:first-child { background: color-mix(in srgb, var(--primary-color) 5%, var(--dark-bg)); }
-
-.celda-editable { cursor: pointer; border-radius: 8px; transition: background var(--ease); }
-.celda-editable:hover { background: color-mix(in srgb, var(--primary-color) 10%, transparent) !important; }
-.cell-valor { color: var(--text-color); }
-.cell-vacio { color: var(--border-strong); font-style: italic; font-size: 0.75rem; }
+/* Mes a mes */
+.evo-meses { padding: 8px 22px; }
+.evo-meses-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0 8px; }
+.evo-mes { border-top: 1px solid var(--border); }
+.evo-mes > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto minmax(100px, auto) auto; align-items: center; gap: 14px; min-height: 50px; }
+.evo-mes > summary::-webkit-details-marker { display: none; }
+.evo-mes .nom { font-weight: 600; font-size: 0.92rem; }
+.evo-mes .val { font-weight: 700; text-align: right; }
+.evo-mes .cam { font-size: 0.84rem; font-weight: 600; text-align: right; }
+.evo-etq { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; font-size: 0.7rem; font-weight: 600; background: var(--surface-2); color: var(--muted); }
+.evo-mes-cuerpo { padding: 4px 0 20px; }
+.evo-mes-enlaces { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 0.82rem; color: var(--muted); margin-bottom: 12px; }
+.evo-mes-enlaces a { color: var(--primary-color); text-decoration: none; }
+.evo-sub { font-size: 0.78rem; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+.evo-filas { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 28px; }
+.evo-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 4px 6px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; font-size: 0.86rem; text-align: left; width: 100%; box-sizing: border-box; border-radius: 6px; }
+.evo-fila .n { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.evo-fila .n::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.evo-fila small { display: block; color: var(--muted); font-size: 0.72rem; }
+.evo-fila .v { text-align: right; font-weight: 600; white-space: nowrap; }
+.evo-fila .v.viejo { font-weight: 500; color: var(--muted); }
+.celda-editable, button.evo-fila { cursor: pointer; }
+.celda-guardando { opacity: 0.55; }
+.celda-error { box-shadow: inset 0 0 0 2px var(--danger); }
+.cell-input { width: 130px; box-sizing: border-box; background: var(--input-bg); color: var(--text-color); border: 1px solid var(--primary-color); border-radius: 8px; padding: 6px 8px; font-size: 0.9rem; text-align: right; }
+.evo-totales { display: flex; gap: 8px 26px; flex-wrap: wrap; margin-top: 14px; font-size: 0.86rem; color: var(--muted); }
+.evo-totales b { color: var(--text-color); }
 /* Cuadre con los extractos (el cuerpo viene de extractos/_cuadre.html). */
 .evo-cuadre { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 10px; }
 .evo-cuadre > summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--muted); list-style: none; }
@@ -183,89 +141,30 @@
 .cq-neutros > summary { cursor: pointer; font-size: 0.74rem; color: var(--muted); }
 .cq-avisos { margin: 12px 0 0; padding-left: 18px; font-size: 0.74rem; display: grid; gap: 4px; }
 @media (max-width: 640px) { .cq-cuentas th:nth-child(3), .cq-cuentas td:nth-child(3) { display: none; } }
-/* Saldo que no se ha apuntado este mes: se arrastra el último conocido. */
-.cell-arrastrado { color: var(--muted); font-style: italic; display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
-.cell-arrastrado-de { font-size: 0.66rem; font-weight: 500; letter-spacing: .02em; }
-.cell-total { color: var(--info); font-weight: 700; }
-.cell-ahorro.pos { color: var(--success); }
-.cell-ahorro.neg { color: var(--danger); }
-.cell-ingresos { color: var(--warning); }
-.fondo-label { display: flex; align-items: center; gap: 6px; font-size: 0.7rem; padding: 2px 0; }
-.fondo-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-
-/* Tarjetas mensuales (acordeón, estilo mockup) */
-.evo-months-list { display: flex; flex-direction: column; gap: 14px; }
-.evo-month-card { overflow: hidden; }
-.evo-month-card > summary {
-    list-style: none; cursor: pointer;
-    display: flex; align-items: center; gap: 24px;
-    padding: 16px 20px;
-    transition: background var(--ease);
+@media (hover: hover) and (pointer: fine) {
+    .evo-cifra:hover { background: var(--surface-2); }
+    .evo-cifra[aria-pressed="true"]:hover { background: var(--accent-soft); }
+    .evo-mes > summary:hover .nom, .evo-mas > summary:hover { color: var(--primary-color); }
+    .celda-editable:hover, button.evo-fila:hover { background: var(--surface-2); }
 }
-.evo-month-card > summary::-webkit-details-marker { display: none; }
-.evo-month-card > summary:hover { background: color-mix(in srgb, var(--primary-color) 4%, transparent); }
-.evo-month-name { font-weight: 700; color: var(--text-color); width: 190px; flex-shrink: 0; }
-/* «¿Y ese mes qué pasó?»: el mes lleva a sus apuntes, ya filtrados. */
-.evo-mes-link { color: var(--primary-color); text-decoration: none; }
-.evo-mes-link:hover { text-decoration: underline; }
-.evo-month-name .evo-mes-link { font-size: 0.72rem; font-weight: 600; margin-left: 8px; opacity: 0; transition: opacity .15s; }
-.evo-month-card:hover .evo-month-name .evo-mes-link,
-.evo-month-name .evo-mes-link:focus { opacity: 1; }
-@media (hover: none) { .evo-month-name .evo-mes-link { opacity: 1; } }
-.evo-month-stats { display: flex; gap: 28px; flex: 1; justify-content: flex-end; flex-wrap: wrap; }
-.evo-month-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.evo-month-stat .lbl { font-size: 0.62rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.evo-month-stat .val { font-size: 0.92rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.evo-month-chevron { color: var(--muted); transition: transform var(--ease); flex-shrink: 0; }
-.evo-month-card[open] .evo-month-chevron { transform: rotate(180deg); }
-@media (max-width: 600px) {
-    /* En movil el nombre del mes no puede comerse el ancho de la fila: si se
-       queda con 130px fijos, los importes se quedan sin sitio y se parten o se
-       salen de su caja. Nombre arriba, importes debajo en una sola fila. */
-    .evo-month-card > summary { flex-wrap: wrap; gap: 8px 12px; padding: 14px 16px; }
-    .evo-month-name { width: auto; flex: 1 1 auto; }
-    /* order: el chevron se queda junto al mes y los importes bajan de linea. */
-    .evo-month-chevron { order: 1; }
-    .evo-month-stats { order: 2; flex: 1 1 100%; justify-content: flex-start; gap: 18px; }
-    .evo-month-stat { align-items: flex-start; }
+@media (max-width: 640px) {
+    .evo { padding: 14px 12px; }
+    .evo-panel { padding: 14px; } .evo-meses { padding: 4px 14px; }
+    .evo-cab select, .evo-rent select, .cell-input, .fg input, .fg select { font-size: 16px !important; min-height: 44px; }
+    .evo-cifras { gap: 4px; }
+    .evo-cifra { padding: 10px 8px; justify-content: space-between; }
+    .evo-cifra .nom { font-size: 0.72rem; line-height: 1.2; }
+    .evo-cifra .val { font-size: 1.02rem; }
+    .evo-cifra .cam { font-size: 0.68rem; } .evo-cifra .que { display: none; }
+    #evo-svg { height: 220px; }
+    .evo-tipico .val { font-size: 1.05rem; }
+    .evo-tabla { font-size: 0.76rem; } .evo-tabla th, .evo-tabla td { padding: 8px 3px; } .evo-tabla th { font-size: 0.66rem; }
+    .evo-mes > summary { grid-template-columns: 1fr auto auto; gap: 2px 8px; padding: 6px 0; }
+    .evo-mes .nom { grid-row: span 2; } .evo-mes .val { grid-column: 2; } .evo-mes .cam { grid-column: 2; font-size: 0.76rem; }
+    .evo-mes > summary::after { grid-column: 3; grid-row: 1 / span 2; }
+    .evo-filas { grid-template-columns: 1fr; }
+    .evo-ing { grid-template-columns: 1fr auto; gap: 6px 12px; } .evo-ing .barras { grid-column: 1 / -1; grid-row: 2; }
 }
-
-.evo-month-body { padding: 4px 20px 20px; border-top: 1px solid var(--border); }
-.evo-dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 14px; }
-.evo-dep-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px;
-    background: color-mix(in srgb, var(--app-bg) 60%, transparent);
-    border: 1px solid var(--border);
-}
-.dep-row-label { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-color); min-width: 0; }
-.dep-row-sub { font-size: 0.68rem; color: var(--muted); display: block; }
-/* Depósitos: valor automático (no editable), se distinguen con borde punteado */
-.evo-dep-auto { border-style: dashed; border-color: color-mix(in srgb, var(--info) 45%, var(--border)); }
-.evo-month-totals { display: flex; gap: 28px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
-
-/* Edición en línea */
-.cell-input {
-    width: 100%; min-width: 90px; box-sizing: border-box;
-    background: var(--input-bg); color: var(--text-color);
-    border: 1px solid var(--primary-color); border-radius: 8px;
-    padding: 5px 8px; font-size: 0.85rem; text-align: right;
-    font-variant-numeric: tabular-nums;
-    box-shadow: 0 1px 2px rgba(17,26,51,.06);
-}
-.cell-input:focus { outline: none; }
-.celda-guardando { opacity: 0.55; }
-.celda-guardada { animation: celda-flash-ok 0.9s ease; }
-.celda-error { animation: celda-flash-error 0.9s ease; }
-@keyframes celda-flash-ok {
-    0% { box-shadow: 0 1px 2px rgba(17,26,51,.06); }
-    100% { box-shadow: 0 1px 2px rgba(17,26,51,.06); }
-}
-@keyframes celda-flash-error {
-    0% { box-shadow: 0 1px 2px rgba(17,26,51,.06); }
-    100% { box-shadow: 0 1px 2px rgba(17,26,51,.06); }
-}
-
 /* Modal */
 .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--velo); z-index: 2000; justify-content: center; align-items: center;  }
 .modal-overlay.active { display: flex; }
@@ -279,363 +178,133 @@
 .btn-secondary { background: transparent; border: 1px solid var(--border-strong); color: var(--text-color); }
 </style>
 
-<div class="evo-wrap">
-
-    <!-- HEADER -->
-    <div class="evo-header">
+<div class="evo" id="evo" data-metrica="total">
+    <div class="evo-cab">
         <h1><span class="title-gradient">Evolución</span></h1>
-        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-            <form method="get" class="año-selector">
-                <label style="color: var(--muted); font-size: 0.8rem;">Año</label>
-                <select name="año" onchange="this.form.submit()">
-                    {% for a in años %}
-                    <option value="{{ a }}" {% if a == año_actual %}selected{% endif %}>{{ a }}</option>
+        <form method="get">
+            <select name="año" aria-label="Periodo" onchange="if (this.value) this.form.submit(); else location.href = '{% url 'finanzas:vista_evolucion' %}'">
+                <option value="">Últimos 12 meses</option>
+                {% for a in años %}<option value="{{ a|unlocalize }}" {% if a == ventana.año %}selected{% endif %}>{{ a|unlocalize }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+
+    {% comment %}Lo de dentro se vuelve a pedir y se cambia en el sitio al apuntar un saldo.{% endcomment %}
+    <div id="evo-vivo">
+        {% if por_apuntar %}
+        <div class="evo-aviso-mes">
+            <span><strong>{{ por_apuntar.nombre }} está sin apuntar.</strong>{% if saldos_de %} Lo que ves es de {{ saldos_de }}.{% endif %}</span>
+            <button type="button" class="btn btn-primary" data-abrir-mes="{{ por_apuntar.t|unlocalize }}">Apuntar saldos</button>
+        </div>
+        {% endif %}
+
+        <section class="glass-panel evo-panel">
+            <div class="evo-cifras" role="group" aria-label="Qué mirar">
+                {% for m, r in metricas.items %}
+                <button type="button" class="evo-cifra" data-metrica="{{ m }}" aria-pressed="{% if m == 'total' %}true{% else %}false{% endif %}">
+                    <span class="nom">{% if m == 'liquidez' %}Liquidez{% elif m == 'patrimonio' %}Patrimonio financiero{% else %}Patrimonio total{% endif %}</span>
+                    <span class="val">{% if r.valor is not None %}{{ r.valor|euro:0 }}{% else %}—{% endif %}</span>
+                    {% if r.cambio is not None %}<span class="cam {% if r.cambio >= 0 %}pos{% else %}neg{% endif %}">{% if r.cambio >= 0 %}+{% endif %}{{ r.cambio|euro:0 }} {{ r.desde }}</span>{% endif %}
+                    <span class="que">{% if m == 'liquidez' %}Cuentas, ahorro y depósitos{% elif m == 'patrimonio' %}Liquidez e inversiones{% else %}Financiero y casas, sin lo que se debe{% endif %}</span>
+                </button>
+                {% endfor %}
+            </div>
+            <div class="evo-graf">
+                <svg id="evo-svg" role="img" aria-label="Evolución mes a mes"></svg>
+                <div class="evo-globo" id="evo-globo"></div>
+            </div>
+            <div class="evo-leyenda">
+                <span class="plan"><i></i>Lo que decía el presupuesto</span>
+                <span class="hueco"><i></i>Con el valor de alguna casa de otro mes</span>
+            </div>
+            <p class="evo-frase" id="evo-frase"></p>
+            {{ grafico|json_script:"evo-datos" }}
+        </section>
+
+        <section class="glass-panel evo-panel">
+            <h2>De media, cada mes</h2>
+            <div id="evo-ritmo"></div>
+            <details class="evo-mas" id="mas-ritmo"><summary>Comparado con el presupuesto</summary><div class="evo-mas-cuerpo" id="evo-ritmo-detalle"></div></details>
+            <details class="evo-mas" id="mas-futuro"><summary>Dónde estaréis a este ritmo</summary>
+                <div class="evo-mas-cuerpo">
+                    <label class="evo-rent">Rentabilidad
+                        <select id="evo-rentabilidad">
+                            <option value="0">0 %, solo ahorro</option><option value="0.02">2 % al año</option><option value="0.04">4 % al año</option><option value="0.06">6 % al año</option><option value="0.08">8 % al año</option>
+                        </select>
+                    </label>
+                    <div id="evo-futuro"></div>
+                </div>
+            </details>
+            {% if ingresos_miembros.miembros %}
+            <details class="evo-mas" id="mas-ingresos"><summary>Quién ingresa cuánto</summary>
+                <div class="evo-mas-cuerpo">
+                    {% for m in ingresos_miembros.miembros %}
+                    <div class="evo-ing" style="--uc: {{ m.color }};">
+                        <span class="quien">{{ m.nombre }}</span>
+                        <span class="barras" role="img" aria-label="Ingresos mensuales de {{ m.nombre }}">{% for b in m.barras %}<i class="{% if b.futuro %}futuro{% endif %}" style="height:{{ b.alto|stringformat:'s' }}%;" title="{{ b.mes }}: {% if b.futuro %}aún no ha llegado{% else %}{{ b.valor|euro:0 }}{% endif %}"></i>{% endfor %}</span>
+                        <span class="tot">{{ m.total|euro:0 }}<small>{{ m.media|euro:0 }}/mes · {{ m.pct }} %</small></span>
+                    </div>
                     {% endfor %}
-                </select>
-            </form>
-            <button onclick="document.getElementById('modal-nuevo-fondo').classList.add('active')"
-                    class="btn btn-secondary" style="font-size: 0.8rem; padding: 8px 14px;">
-                + Nuevo fondo
-            </button>
-        </div>
-    </div>
-
-    <!-- RESUMEN SUPERIOR -->
-    <div class="resumen-grid">
-        <div class="glass-panel glass-panel--accent resumen-card" style="--accent: var(--info);">
-            <div class="stat-tile">
-                <span class="stat-tile-label">Liquidez actual</span>
-                <span class="stat-tile-valor js-res-liquidez" style="color: var(--info);">{{ resumen.liquidez_actual|euro:0 }}</span>
-            </div>
-            <div class="sub">Cuentas corrientes + ahorro</div>
-
-            <div class="crecimiento js-res-liquidez-ytd {% if resumen.crecimiento_liquidez_ytd >= 0 %}pos{% else %}neg{% endif %}"
-                 {% if not resumen.tiene_enero %}style="display:none;"{% endif %}>
-                {% if resumen.crecimiento_liquidez_ytd >= 0 %}▲{% else %}▼{% endif %}
-                {{ resumen.crecimiento_liquidez_ytd|euro:0 }} en el año
-            </div>
-
-            <div class="objetivo js-res-liquidez-objetivo {% if not resumen.comparacion_valida %}oculto{% elif resumen.diff_liquidez >= 0 %}pos{% else %}neg{% endif %}">
-                {% if resumen.comparacion_valida %}
-                <svg class="icon"><use href="{% if resumen.diff_liquidez >= 0 %}#i-check{% else %}#i-alert{% endif %}"/></svg>
-                <span>
-                    {% if resumen.diff_liquidez >= 0 %}Vas por buen camino: {{ resumen.diff_liquidez|euro:0 }} por encima de lo esperado
-                    {% else %}Estás {{ resumen.diff_liquidez|euro:0|slice:"1:" }} por debajo del objetivo{% endif %}
-                </span>
-                {% endif %}
-            </div>
-        </div>
-        <div class="glass-panel glass-panel--accent resumen-card" style="--accent: var(--primary-color);">
-            <div class="stat-tile">
-                <span class="stat-tile-label">Patrimonio Financiero</span>
-                <span class="stat-tile-valor js-res-patrimonio" style="color: var(--primary-color);">{{ resumen.patrimonio_financiero_actual|euro:0 }}</span>
-            </div>
-            <div class="sub">Liquidez + fondos de inversión</div>
-
-            <div class="crecimiento js-res-patrimonio-ytd {% if resumen.crecimiento_patrimonio_ytd >= 0 %}pos{% else %}neg{% endif %}"
-                 {% if not resumen.tiene_enero %}style="display:none;"{% endif %}>
-                {% if resumen.crecimiento_patrimonio_ytd >= 0 %}▲{% else %}▼{% endif %}
-                {{ resumen.crecimiento_patrimonio_ytd|euro:0 }} en el año
-            </div>
-
-            <div class="objetivo js-res-patrimonio-objetivo {% if not resumen.comparacion_valida %}oculto{% elif resumen.diff_patrimonio >= 0 %}pos{% else %}neg{% endif %}">
-                {% if resumen.comparacion_valida %}
-                <svg class="icon"><use href="{% if resumen.diff_patrimonio >= 0 %}#i-check{% else %}#i-alert{% endif %}"/></svg>
-                <span>
-                    {% if resumen.diff_patrimonio >= 0 %}Vas por buen camino: {{ resumen.diff_patrimonio|euro:0 }} por encima de lo esperado
-                    {% else %}Estás {{ resumen.diff_patrimonio|euro:0|slice:"1:" }} por debajo del objetivo{% endif %}
-                </span>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-
-    <!-- GRÁFICO: evolución esperada (presupuesto) vs real -->
-    <div class="glass-panel evo-chart-panel">
-        <div class="evo-chart-head">
-            <div>
-                <h3>Ahorro acumulado: esperado vs. real</h3>
-                <p class="evo-chart-sub">Ahorro acumulado desde inicio de año. Línea gris discontinua: lo previsto según tu presupuesto. Línea verde: lo que realmente llevas ahorrado.</p>
-            </div>
-            <div class="evo-chart-toggle" role="tablist">
-                <button type="button" class="evo-toggle-btn active" data-metrica="liquidez">Liquidez</button>
-                <button type="button" class="evo-toggle-btn" data-metrica="patrimonio">Patrimonio</button>
-            </div>
-        </div>
-        <div class="evo-chart-body">
-            <svg id="evo-chart-svg" role="img" aria-label="Gráfico de ahorro acumulado esperado frente a real"></svg>
-            <div class="evo-tooltip" id="evo-tooltip"></div>
-            <div class="evo-chart-legend">
-                <span class="leg-item"><span class="leg-swatch leg-esperado"></span>Esperado (presupuesto)</span>
-                <span class="leg-item"><span class="leg-swatch leg-real"></span>Real</span>
-            </div>
-        </div>
-    </div>
-    {{ grafico|json_script:"evo-chart-data" }}
-
-    <!-- RITMO REAL (medias y medianas) Y PROYECCIÓN A LARGO PLAZO -->
-    <div class="evo-analisis-grid">
-        <div class="glass-panel evo-analisis-panel">
-            <div class="evo-chart-head">
-                <div>
-                    <h3>Tu ritmo real vs. el presupuesto</h3>
-                    <p class="evo-chart-sub">
-                        Lo que de verdad entra, sale y queda cada mes según tus saldos, frente a
-                        lo que el presupuesto decía para esos mismos meses.
-                        <span class="js-ritmo-meses"></span>
-                    </p>
+                    <p class="evo-nota">Neto, de {{ ingresos_miembros.desde }} a {{ ingresos_miembros.hasta }}. Entre todos, {{ ingresos_miembros.total|euro:0 }}.</p>
                 </div>
-                <div class="evo-chart-toggle" role="tablist">
-                    <button type="button" class="evo-toggle-btn active" data-metrica="liquidez">Liquidez</button>
-                    <button type="button" class="evo-toggle-btn" data-metrica="patrimonio">Patrimonio</button>
-                </div>
-            </div>
-            <div id="evo-ritmo-cuerpo"></div>
-        </div>
+            </details>
+            {% endif %}
+            {{ analisis|json_script:"evo-analisis" }}
+        </section>
 
-        <div class="glass-panel evo-analisis-panel">
-            <div class="evo-chart-head">
-                <div>
-                    <h3>Dónde estarías a este ritmo</h3>
-                    <p class="evo-chart-sub js-proy-base"></p>
-                </div>
-                <label class="evo-rent">
-                    Rentabilidad
-                    <select id="evo-rentabilidad">
-                        <option value="0" selected>0 % · solo ahorro</option>
-                        <option value="0.02">2 % anual</option>
-                        <option value="0.04">4 % anual</option>
-                        <option value="0.06">6 % anual</option>
-                        <option value="0.08">8 % anual</option>
-                    </select>
-                </label>
+        <section class="glass-panel evo-meses">
+            <div class="evo-meses-cab">
+                <h2>Mes a mes</h2>
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-nuevo-fondo').classList.add('active')">+ Cuenta</button>
             </div>
-            <div id="evo-proyeccion-cuerpo"></div>
-        </div>
-    </div>
-    {{ analisis|json_script:"evo-analisis-data" }}
-
-    <!-- INGRESOS POR MIEMBRO: discreto, una fila por persona con sus 12 meses -->
-    {% if ingresos_miembros.miembros %}
-    <div class="glass-panel evo-ing-panel">
-        <div class="evo-chart-head">
-            <div>
-                <h3>Ingresos de {{ año_actual }} por miembro</h3>
-                <p class="evo-chart-sub">Ingreso neto real que cada persona aporta al reparto, de enero a {{ ingresos_miembros.hasta_mes }}. Total del hogar: <strong>{{ ingresos_miembros.total|euro:0 }}</strong>.</p>
-            </div>
-        </div>
-        <div class="evo-ing-lista">
-            {% for m in ingresos_miembros.miembros %}
-            <div class="evo-ing-fila" style="--uc: {{ m.color }};">
-                <div class="evo-ing-quien">
-                    <span class="evo-ing-dot"></span>
-                    <span class="evo-ing-nombre">{{ m.nombre }}</span>
+            {% for fila in meses %}
+            <details class="evo-mes" id="mes-{{ fila.t|unlocalize }}">
+                <summary>
+                    <span class="nom">{{ fila.nombre }}{% if fila.en_curso %}<span class="evo-etq">{% if fila.sin_datos %}sin apuntar{% else %}en curso{% endif %}</span>{% endif %}{% for c in fila.compras %}<span class="evo-etq">compra de {{ c }}</span>{% endfor %}</span>
+                    <span class="val">{% for c in fila.cifras %}<span class="m m-{{ c.metrica }}">{% if c.valor is not None %}{{ c.valor|euro:0 }}{% else %}—{% endif %}</span>{% endfor %}</span>
+                    <span class="cam">{% for c in fila.cifras %}<span class="m m-{{ c.metrica }} {% if c.cambio is None %}neu{% elif c.cambio >= 0 %}pos{% else %}neg{% endif %}">{% if c.cambio is not None %}{% if c.cambio >= 0 %}+{% endif %}{{ c.cambio|euro:0 }}{% endif %}</span>{% endfor %}</span>
+                </summary>
+                <div class="evo-mes-cuerpo">
+                    <div class="evo-mes-enlaces">
+                        {% if fila.ingreso %}<span>Entraron <a href="{% url 'finanzas:vista_distribucion' %}?mes={{ fila.mes }}&anio={{ fila.año|unlocalize }}">{{ fila.ingreso|euro:0 }}</a></span>{% endif %}
+                        <a href="{% url 'extractos:listar' %}?anio={{ fila.año|unlocalize }}&mes={{ fila.mes }}">Ver movimientos</a>
+                    </div>
+                    <div class="evo-sub">Cuentas{% if fila.sin_datos and fila.previo %}: en gris, lo que había en {{ fila.previo }}{% endif %}</div>
+                    <div class="evo-filas">
+                        {% for celda in fila.celdas %}{% include "finanzas/evolucion/_cuenta.html" %}{% endfor %}
+                        {% for celda in fila.celdas_depositos %}
+                        <a class="evo-fila" style="--c: var(--info); text-decoration: none;" href="{% url 'finanzas:detalle' celda.deposito.id %}"><span class="n"><span>{{ celda.deposito.nombre }}<small>depósito, se calcula solo</small></span></span><span class="v">{{ celda.valor|euro:0 }}</span></a>
+                        {% endfor %}
+                    </div>
+                    {% if fila.vacias %}
+                    <details class="evo-mas" id="vacias-{{ fila.t|unlocalize }}"><summary>Cuentas sin dinero ({{ fila.vacias|length }})</summary>
+                        <div class="evo-filas">{% for celda in fila.vacias %}{% include "finanzas/evolucion/_cuenta.html" %}{% endfor %}</div>
+                    </details>
+                    {% endif %}
+                    {% if fila.casas %}
+                    <div class="evo-sub">Casas</div>
+                    <div class="evo-filas">
+                        {% for c in fila.casas %}
+                        <button type="button" class="evo-fila" style="--c: {{ c.propiedad.color }};" data-casa="{{ c.propiedad.id|unlocalize }}" data-nombre="{{ c.propiedad.nombre }}" data-mes="{{ fila.mes }}" data-anio="{{ fila.año|unlocalize }}" data-cuando="{{ fila.nombre }}"
+                                data-valor="{{ c.valor|unlocalize }}" data-deuda="{{ c.deuda|unlocalize }}">
+                            <span class="n"><span>{{ c.propiedad.nombre }}<small>vale {{ c.valor|euro:0 }}{% if c.valor_de %} (dato de {{ c.valor_de }}){% endif %}{% if c.deuda %}, se deben {{ c.deuda|euro:0 }}{% endif %}</small></span></span>
+                            <span class="v {% if c.valor_de %}viejo{% endif %}">{{ c.neto|euro:0 }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    {% if not fila.sin_datos %}
+                    <div class="evo-totales">{% for c in fila.cifras %}<span>{% if c.metrica == 'liquidez' %}Liquidez{% elif c.metrica == 'patrimonio' %}Financiero{% else %}Total{% endif %} <b>{{ c.valor|euro:0 }}</b></span>{% endfor %}</div>
+                    {% endif %}
+                    <details class="evo-cuadre" id="cuadre-{{ fila.t|unlocalize }}" data-anio="{{ fila.año|unlocalize }}" data-mes="{{ fila.mes }}">
+                        <summary>¿Cuadra con los extractos?</summary>
+                        <div class="evo-cuadre-cuerpo"><span class="cq-muted">Calculando…</span></div>
+                    </details>
                 </div>
-                <div class="evo-ing-barras" role="img" aria-label="Ingresos mensuales de {{ m.nombre }}">
-                    {% for b in m.barras %}
-                    <span class="evo-ing-col{% if b.futuro %} evo-ing-futuro{% endif %}" title="{% if b.futuro %}{{ b.mes }}: aún no ha llegado{% else %}{{ b.mes }}: {{ b.valor|euro }}{% endif %}"><span class="evo-ing-bar" style="height:{{ b.alto|stringformat:'s' }}%;"></span><span class="evo-ing-mes">{{ b.mes|slice:":1" }}</span></span>
-                    {% endfor %}
-                </div>
-                <div class="evo-ing-total">
-                    <span class="evo-ing-val">{{ m.total|euro:0 }}</span>
-                    <span class="evo-ing-sub">{{ m.media|euro:0 }}/mes · {{ m.pct }}%</span>
-                </div>
-            </div>
+            </details>
             {% endfor %}
-        </div>
+        </section>
     </div>
-    {% endif %}
-
-    <!-- TARJETAS MENSUALES (acordeón, un fondo/depósito por fila, clic para editar) -->
-    <div class="evo-months-list">
-        {% for fila in filas %}
-        <details class="glass-panel evo-month-card" data-mes="{{ fila.mes }}" {% if forloop.first %}open{% endif %}>
-            <summary>
-                <span class="evo-month-name">
-                    {{ fila.mes_nombre }} {{ año_actual }}
-                    {% comment %}Misma idea que en el detalle mes a mes: desde el resumen de un
-                       mes, ver en qué se fue su dinero es la pregunta siguiente.{% endcomment %}
-                    <a class="evo-mes-link" href="{% url 'extractos:listar' %}?anio={{ año_actual }}&mes={{ fila.mes }}"
-                       title="Ver los movimientos de {{ fila.mes_nombre }} {{ año_actual }}"
-                       onclick="event.stopPropagation();">movimientos →</a>
-                </span>
-                <div class="evo-month-stats">
-                    <div class="evo-month-stat">
-                        <span class="lbl">Ingresos</span>
-                        <span class="val js-mes-ingresos" style="color: var(--warning);">
-                            {% if fila.ingreso_mes %}{{ fila.ingreso_mes|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </span>
-                    </div>
-                    <div class="evo-month-stat">
-                        <span class="lbl">Ahorro neto</span>
-                        <span class="val js-mes-ahorro {% if fila.ahorro_neto is not None %}{% if fila.ahorro_neto >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
-                            {% if fila.ahorro_neto is not None %}{% if fila.ahorro_neto >= 0 %}+{% endif %}{{ fila.ahorro_neto|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </span>
-                    </div>
-                </div>
-                <span class="evo-month-chevron">⌄</span>
-            </summary>
-
-            <div class="evo-month-body">
-                <!-- Ingresos del mes: derivados de Distribución (enlace, no editable) -->
-                <a class="evo-dep-row"
-                   href="{% url 'finanzas:vista_distribucion' %}?mes={{ fila.mes }}&anio={{ año_actual }}"
-                   style="text-decoration: none;"
-                   title="Los ingresos salen automáticamente de Distribución. Click para ajustarlos allí.">
-                    <span class="dep-row-label">
-                        Ingresos netos del mes
-                        <span class="dep-row-sub">desde Distribución →</span>
-                    </span>
-                    <span class="cell-display">
-                        <span class="cell-valor js-mes-ingresos-body" style="color: var(--warning);">
-                            {% if fila.ingreso_mes %}{{ fila.ingreso_mes|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </span>
-                    </span>
-                </a>
-
-                <!-- Saldo por fondo/depósito -->
-                <div class="evo-dep-grid">
-                    {% for celda in fila.celdas %}
-                    <div class="evo-dep-row {% if celda.auto_deposito %}evo-dep-auto{% else %}celda-editable{% endif %}"
-                         {% if not celda.auto_deposito %}
-                         data-tipo="saldo"
-                         data-fondo-id="{{ celda.fondo.id }}"
-                         data-mes="{{ fila.mes }}"
-                         data-anio="{{ año_actual }}"
-                         data-valor="{% if celda.saldo_valor is not None %}{{ celda.saldo_valor|unlocalize }}{% endif %}"
-                         data-color="{{ celda.fondo.color }}"
-                         title="Click para editar"
-                         {% else %}
-                         title="Saldo automático desde el depósito vinculado"
-                         {% endif %}>
-                        <span class="dep-row-label">
-                            <span class="fondo-dot" style="background: {{ celda.fondo.color }};"></span>
-                            <span>
-                                {{ celda.fondo.nombre }}
-                                {% if celda.auto_deposito %}
-                                <span class="dep-row-sub">{% for d in celda.depositos %}{{ d.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %} · auto · {{ celda.fondo.titular_nombre }}</span>
-                                {% else %}<span class="dep-row-sub">{% if celda.fondo.cuenta_asociada %}{{ celda.fondo.cuenta_asociada }} · {% endif %}{{ celda.fondo.titular_nombre }}</span>{% endif %}
-                            </span>
-                        </span>
-                        <span class="cell-display">
-                            {% if celda.arrastrado %}
-                                <span class="cell-valor cell-arrastrado" title="Sin saldo apuntado este mes: se usa el de {{ celda.arrastrado_de }}. Pulsa para apuntar el de este mes.">{{ celda.saldo_valor|euro:0 }}<span class="cell-arrastrado-de">de {{ celda.arrastrado_de }}</span></span>
-                            {% elif celda.saldo_valor is not None %}
-                                <span class="cell-valor" style="color: {{ celda.fondo.color }};">{{ celda.saldo_valor|euro:0 }}</span>
-                            {% else %}
-                                <span class="cell-vacio">—</span>
-                            {% endif %}
-                        </span>
-                    </div>
-                    {% endfor %}
-
-                    {% for celda in fila.celdas_depositos %}
-                    <div class="evo-dep-row evo-dep-auto" title="Depósito — valor calculado automáticamente">
-                        <span class="dep-row-label">
-                            <span class="fondo-dot" style="background: var(--info);"></span>
-                            <span>
-                                <a href="{% url 'finanzas:detalle' celda.deposito.id %}" style="color:inherit; text-decoration:none;">{{ celda.deposito.nombre }}</a>
-                                <span class="dep-row-sub">
-                                    {{ celda.deposito.plataforma|default:"Depósito" }} · auto
-                                </span>
-                            </span>
-                        </span>
-                        <span class="cell-display">
-                            {% if celda.valor is not None %}
-                                <span class="cell-valor" style="color: var(--info);">{{ celda.valor|euro:0 }}</span>
-                            {% else %}
-                                <span class="cell-vacio">—</span>
-                            {% endif %}
-                        </span>
-                    </div>
-                    {% endfor %}
-                </div>
-
-                <!-- Totales del mes -->
-                <div class="evo-month-totals">
-                    <div class="stat-tile">
-                        <span class="stat-tile-label">Liquidez</span>
-                        <span class="stat-tile-valor js-mes-liquidez" style="color: var(--info);">
-                            {% if fila.liquidez %}{{ fila.liquidez|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </span>
-                    </div>
-                    <div class="stat-tile">
-                        <span class="stat-tile-label">Patrimonio</span>
-                        <span class="stat-tile-valor js-mes-patrimonio" style="color: var(--primary-color);">
-                            {% if fila.patrimonio %}{{ fila.patrimonio|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </span>
-                    </div>
-                </div>
-
-                {% comment %}El ahorro de este mes frente al balance de sus extractos,
-                   cuenta a cuenta. Se pide al abrirlo: cuesta un panel de Extractos.{% endcomment %}
-                <details class="evo-cuadre" data-anio="{{ año_actual }}" data-mes="{{ fila.mes }}">
-                    <summary>¿Cuadra con los extractos?</summary>
-                    <div class="evo-cuadre-cuerpo"><span class="cq-muted">Calculando…</span></div>
-                </details>
-            </div>
-        </details>
-        {% empty %}
-        <div class="glass-panel" style="text-align: center; color: var(--muted); padding: 40px;">
-            Sin datos para {{ año_actual }}. Haz click en "＋ Nuevo fondo" o expande un mes para introducir saldos.
-        </div>
-        {% endfor %}
-    </div>
-
-    <!-- SECCIÓN PROPIEDADES -->
-    {% if propiedades %}
-    <div style="margin-top: 40px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <h2 style="color: var(--warning); margin: 0; font-size: 1.2rem;">Inmuebles</h2>
-            <a href="{% url 'finanzas:listar_propiedades' %}" style="font-size: 0.8rem; color: var(--muted); text-decoration: none;">Gestionar →</a>
-        </div>
-        <div class="evo-table-wrap">
-            <table class="evo-table">
-                <thead>
-                    <tr>
-                        <th>Mes</th>
-                        {% for prop in propiedades %}
-                        <th>
-                            <div class="fondo-label" style="justify-content: flex-end;">
-                                <span style="color: {{ prop.color }};">{{ prop.nombre }}</span>
-                                <span class="fondo-dot" style="background: {{ prop.color }};"></span>
-                            </div>
-                            <div style="font-size: 0.65rem; color: var(--border-strong);">{{ prop.get_tipo_display }}</div>
-                        </th>
-                        {% endfor %}
-                        {% if propiedades|length > 1 %}
-                        <th style="color: var(--warning);">Total neto</th>
-                        {% endif %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for fila in filas_propiedades %}
-                    <tr>
-                        <td>{{ fila.mes_nombre }} {{ año_actual }}</td>
-                        {% for celda in fila.celdas %}
-                        <td onclick="abrirModalPropiedad({{ celda.propiedad.id }}, '{{ celda.propiedad.nombre|escapejs }}', {{ fila.mes }}, {{ año_actual }}, '{% if celda.valor is not None %}{{ celda.valor|unlocalize }}{% endif %}', '{% if celda.deuda is not None %}{{ celda.deuda|unlocalize }}{% endif %}')"
-                            title="Click para editar valor y deuda">
-                            {% if celda.neto is not None %}
-                                <span style="color: {{ celda.propiedad.color }}; font-weight: 600;">{{ celda.neto|euro:0 }}</span>
-                                <div style="font-size: 0.68rem; color: var(--muted); margin-top: 2px;">{{ celda.valor|euro:0 }} − {{ celda.deuda|euro:0 }}</div>
-                            {% else %}
-                                <span class="cell-vacio">—</span>
-                            {% endif %}
-                        </td>
-                        {% endfor %}
-                        {% if propiedades|length > 1 %}
-                        <td style="color: var(--warning); font-weight: 700;">
-                            {% if fila.total_neto is not None %}{{ fila.total_neto|euro:0 }}{% else %}<span class="cell-vacio">—</span>{% endif %}
-                        </td>
-                        {% endif %}
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-    {% endif %}
-
 </div>
 
 <!-- MODAL: Nuevo fondo -->
@@ -644,7 +313,6 @@
         <h3>Nuevo fondo / cuenta</h3>
         <form method="post" action="{% url 'finanzas:crear_fondo_evolucion' %}">
             {% csrf_token %}
-            <input type="hidden" name="año" value="{{ año_actual }}">
             <div class="fg">
                 <label>Nombre</label>
                 <input type="text" name="nombre" placeholder="Ej: CaixaBank, Depósito Revolut..." required>
@@ -663,7 +331,7 @@
             </div>
             <div class="fg">
                 <label>Color</label>
-                <input type="color" name="color" value="var(--info)" style="height: 40px; padding: 4px;">
+                <input type="color" name="color" value="#0f6f8f" style="height: 40px; padding: 4px;">
             </div>
             <div class="btn-row">
                 <button type="button" class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
@@ -682,7 +350,7 @@
             <input type="hidden" name="propiedad_id" id="modal-prop-id">
             <input type="hidden" name="mes" id="modal-prop-mes">
             <input type="hidden" name="año" id="modal-prop-año">
-            <input type="hidden" name="año" value="{{ año_actual }}">
+            <input type="hidden" name="destino" value="{{ aqui }}">
             <div class="fg">
                 <label>Valor de mercado (€) — deja vacío para borrar</label>
                 <input type="number" name="valor_mercado" id="modal-prop-valor" step="1" placeholder="Ej: 225000">
@@ -704,699 +372,278 @@
 </div>
 
 <script>
-function abrirModalPropiedad(propId, propNombre, mes, año, valorActual, deudaActual) {
-    const meses = ['','Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-    document.getElementById('modal-prop-titulo').textContent = `${propNombre} — ${meses[mes]} ${año}`;
-    document.getElementById('modal-prop-id').value = propId;
-    document.getElementById('modal-prop-mes').value = mes;
-    document.getElementById('modal-prop-año').value = año;
-    document.getElementById('modal-prop-valor').value = valorActual || '';
-    document.getElementById('modal-prop-deuda').value = deudaActual || '';
-    document.getElementById('modal-propiedad').classList.add('active');
-    setTimeout(() => document.getElementById('modal-prop-valor').focus(), 50);
+(() => {
+const raiz = document.getElementById('evo'), vivo = document.getElementById('evo-vivo');
+const $ = (id) => document.getElementById(id);
+const euro = (v) => Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}).replace(/^-0$/, '0') + ' €';
+const firmado = (v) => (v >= 0 ? '+' : '') + euro(v);
+const hay = (v) => v !== null && v !== undefined;
+const seguro = (t) => { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+const MESES = ['', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const NS = 'http://www.w3.org/2000/svg';
+let datos, analisis, metrica = 'total', rentabilidad = 0;
+try { metrica = localStorage.getItem('evo-metrica') || metrica; } catch (e) { /* sin memoria, el total */ }
+if (!['liquidez', 'patrimonio', 'total'].includes(metrica)) metrica = 'total';
+
+/* ── Gráfico: una línea con lo que hay y, si se puede, la del presupuesto ── */
+function marcasEje(min, max) {
+    const bruto = (max - min) / 4, orden = Math.pow(10, Math.floor(Math.log10(bruto)));
+    const paso = [1, 2, 2.5, 5, 10].map((k) => k * orden).find((k) => k >= bruto);
+    const marcas = [];
+    for (let v = Math.ceil(min / paso) * paso; v <= max; v += paso) marcas.push(v);
+    return marcas;
 }
 
-function cerrarModales() {
-    document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
-}
-
-document.querySelectorAll('.modal-overlay').forEach(overlay => {
-    overlay.addEventListener('click', function(e) {
-        if (e.target === overlay) cerrarModales();
-    });
-});
-
-/* ============================================================
-   EDICIÓN EN LÍNEA DE DEPÓSITOS (saldos de fondo e ingresos)
-   Clic sobre la celda → aparece un input en el sitio → se
-   guarda al instante vía fetch() al perder el foco o pulsar
-   Enter. Escape cancela sin guardar. Sin recarga de página.
-   ============================================================ */
-
-function getCsrf() {
-    const m = document.cookie.match(/csrftoken=([^;]+)/);
-    return m ? m[1] : '';
-}
-
-const URLS_GUARDADO = {
-    saldo: "{% url 'finanzas:registrar_saldo_fondo' %}",
-    ingreso: "{% url 'finanzas:registrar_ingreso_mes' %}",
-};
-
-function formatearValor(valorRaw, color, arrastradoDe) {
-    if (valorRaw === '' || valorRaw === null || valorRaw === undefined) return '<span class="cell-vacio">—</span>';
-    const num = Number(valorRaw);
-    const texto = num.toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 0 });
-    if (arrastradoDe) {
-        return `<span class="cell-valor cell-arrastrado" title="Sin saldo apuntado este mes: se usa el de ${arrastradoDe}. Pulsa para apuntar el de este mes.">${texto} €<span class="cell-arrastrado-de">de ${arrastradoDe}</span></span>`;
-    }
-    return `<span class="cell-valor" style="color:${color};">${texto} €</span>`;
-}
-
-function restaurarDisplay(td, valorRaw) {
-    const input = td.querySelector('.cell-input');
-    if (input) input.remove();
-    td.dataset.valor = valorRaw || '';
-    const display = td.querySelector('.cell-display');
-    display.innerHTML = formatearValor(valorRaw, td.dataset.color);
-    display.style.display = '';
-}
-
-function guardarValor(td, valorRaw) {
-    const tipo = td.dataset.tipo;
-    const body = new URLSearchParams();
-    body.set('mes', td.dataset.mes);
-    body.set('año', td.dataset.anio);
-    if (tipo === 'saldo') {
-        body.set('fondo_id', td.dataset.fondoId);
-        body.set('saldo', valorRaw);
-    } else {
-        body.set('importe', valorRaw);
-    }
-    return fetch(URLS_GUARDADO[tipo], {
-        method: 'POST',
-        headers: {
-            'X-CSRFToken': getCsrf(),
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: body.toString(),
-    }).then(r => r.json().then(data => {
-        if (!r.ok || !data.ok) throw new Error(data.error || 'No se pudo guardar');
-        return data;
-    }));
-}
-
-function iniciarEdicion(td) {
-    if (td.querySelector('.cell-input')) return;
-
-    const valorOriginal = td.dataset.valor || '';
-    const display = td.querySelector('.cell-display');
-    display.style.display = 'none';
-
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.step = '0.01';
-    input.className = 'cell-input';
-    input.value = valorOriginal;
-    td.appendChild(input);
-    input.focus();
-    input.select();
-
-    let resuelto = false;
-
-    function finalizar() {
-        if (resuelto) return;
-        resuelto = true;
-
-        const nuevoValor = input.value.trim();
-        if (nuevoValor === valorOriginal) {
-            restaurarDisplay(td, valorOriginal);
-            return;
-        }
-
-        input.disabled = true;
-        td.classList.add('celda-guardando');
-        guardarValor(td, nuevoValor)
-            .then((data) => {
-                td.classList.remove('celda-guardando');
-                restaurarDisplay(td, nuevoValor);
-                td.classList.add('celda-guardada');
-                setTimeout(() => td.classList.remove('celda-guardada'), 900);
-                // Refresca en el sitio todos los cálculos derivados (ahorro,
-                // liquidez, patrimonio, tarjetas de resumen) sin recargar.
-                if (data && data.estado) refrescarEstado(data.estado);
-            })
-            .catch(() => {
-                td.classList.remove('celda-guardando');
-                restaurarDisplay(td, valorOriginal);
-                td.classList.add('celda-error');
-                setTimeout(() => td.classList.remove('celda-error'), 900);
-            });
-    }
-
-    function cancelar() {
-        if (resuelto) return;
-        resuelto = true;
-        input.removeEventListener('blur', finalizar);
-        restaurarDisplay(td, valorOriginal);
-    }
-
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
-        if (e.key === 'Escape') { e.preventDefault(); cancelar(); }
-    });
-    input.addEventListener('blur', finalizar);
-}
-
-document.querySelectorAll('.celda-editable').forEach((td) => {
-    td.addEventListener('click', () => iniciarEdicion(td));
-});
-
-function cargarCuadre(det) {
-    if (det.dataset.cargado) return;
-    det.dataset.cargado = '1';
-    const cuerpo = det.querySelector('.evo-cuadre-cuerpo');
-    const url = "{% url 'extractos:cuadre' %}?anio=" + det.dataset.anio + '&mes=' + det.dataset.mes;
-    fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(r => { if (!r.ok) throw new Error(); return r.text(); })
-        .then(html => { cuerpo.innerHTML = html; })
-        .catch(() => {
-            delete det.dataset.cargado;
-            cuerpo.innerHTML = '<span class="cq-muted">No se pudo calcular el cuadre.</span>';
-        });
-}
-document.querySelectorAll('.evo-cuadre').forEach((det) => {
-    det.addEventListener('toggle', () => { if (det.open) cargarCuadre(det); });
-});
-
-/* ============================================================
-   REFRESCO EN VIVO DE LOS CÁLCULOS DERIVADOS
-   Tras guardar un saldo, el servidor devuelve el estado
-   recalculado (ahorro neto de todos los meses, liquidez,
-   patrimonio y tarjetas de resumen). Aquí se vuelca al DOM
-   sin recargar la página.
-   ============================================================ */
-
-function euro0(v) {
-    return Number(v).toLocaleString('es-ES', {useGrouping: 'always', maximumFractionDigits: 0 }) + ' €';
-}
-
-function ponValorOVacio(el, valor) {
-    if (!el) return;
-    if (valor === null || valor === undefined) {
-        el.innerHTML = '<span class="cell-vacio">—</span>';
-    } else {
-        el.textContent = euro0(valor);
-    }
-}
-
-function ponAhorro(el, valor) {
-    if (!el) return;
-    el.classList.remove('pos', 'neg');
-    if (valor === null || valor === undefined) {
-        el.innerHTML = '<span class="cell-vacio">—</span>';
+function dibujar() {
+    const svg = $('evo-svg'), globo = $('evo-globo'), serie = datos[metrica];
+    const pon = (tipo, attrs, texto) => {
+        const el = document.createElementNS(NS, tipo);
+        for (const k in attrs) el.setAttribute(k, attrs[k]);
+        if (texto !== undefined) el.textContent = texto;
+        svg.appendChild(el);
+        return el;
+    };
+    svg.textContent = '';
+    globo.classList.remove('visible');
+    const W = Math.max(svg.clientWidth, 280), H = svg.clientHeight, n = datos.meses.length;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const conPlan = serie.plan.some(hay), hueco = metrica === 'total' && datos.estimado.some((e, i) => e && hay(serie.real[i]));
+    raiz.querySelector('.evo-leyenda .plan').hidden = !conPlan;
+    raiz.querySelector('.evo-leyenda .hueco').hidden = !hueco;
+    raiz.querySelector('.evo-leyenda .plan').style.display = conPlan ? '' : 'none';
+    raiz.querySelector('.evo-leyenda .hueco').style.display = hueco ? '' : 'none';
+    $('evo-frase').textContent = serie.frase;
+    const valores = serie.real.concat(serie.plan).filter(hay);
+    if (!valores.length) {
+        pon('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 14, fill: 'currentColor', opacity: 0.6}, 'Aún no hay saldos en este periodo');
+        svg.onpointermove = svg.onpointerdown = null;
         return;
     }
-    const positivo = valor >= 0;
-    el.classList.add(positivo ? 'pos' : 'neg');
-    el.textContent = (positivo ? '+' : '') + euro0(valor);
+    let min = Math.min(...valores), max = Math.max(...valores);
+    const aire = (max - min) * 0.1 || Math.abs(max) * 0.05 || 100;
+    min -= aire; max += aire;
+    const marcas = marcasEje(min, max);
+    const izq = 14 + Math.max(...marcas.map((v) => euro(v).length)) * 6.2, der = 16, arr = 12, aba = 28;
+    const x = (i) => izq + i / (n - 1) * (W - izq - der), y = (v) => H - aba - (v - min) / (max - min) * (H - arr - aba);
+    marcas.forEach((v) => {
+        pon('line', {x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: 'currentColor', 'stroke-opacity': 0.09});
+        pon('text', {x: izq - 8, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)'}, euro(v));
+    });
+    const salto = W < 560 ? 2 : 1;
+    datos.meses.forEach((m, i) => {
+        if ((n - 1 - i) % salto) return;
+        pon('text', {x: x(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--muted)'}, m.corto);
+    });
+    const camino = (vals) => {
+        let d = '', abierto = false;
+        vals.forEach((v, i) => { if (hay(v)) { d += (abierto ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); abierto = true; } });
+        return d;
+    };
+    datos.compras.forEach((c, i) => {
+        if (!c) return;
+        pon('line', {x1: x(i), x2: x(i), y1: arr, y2: H - aba, stroke: 'var(--oro)', 'stroke-width': 1.5, 'stroke-dasharray': '3 4'});
+        pon('text', {x: x(i) + (i > n / 2 ? -7 : 7), y: arr + 10, 'text-anchor': i > n / 2 ? 'end' : 'start', 'font-size': 11, 'font-weight': 600, fill: 'var(--oro)'}, 'Compra de casa');
+    });
+    if (conPlan) pon('path', {d: camino(serie.plan), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '5 5', opacity: 0.75});
+    pon('path', {d: camino(serie.real), fill: 'none', stroke: 'var(--primary-color)', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'});
+    serie.real.forEach((v, i) => {
+        if (!hay(v)) return;
+        const vacio = metrica === 'total' && datos.estimado[i];
+        pon('circle', {cx: x(i), cy: y(v), r: 4, fill: vacio ? 'var(--surface)' : 'var(--primary-color)', stroke: 'var(--primary-color)', 'stroke-width': 2});
+    });
+    const guia = pon('line', {y1: arr, y2: H - aba, stroke: 'currentColor', 'stroke-opacity': 0.25, visibility: 'hidden'});
+    const senalar = (ev) => {
+        const caja = svg.getBoundingClientRect();
+        const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - caja.left - izq) / (W - izq - der) * (n - 1))));
+        const real = serie.real[i], plan = serie.plan[i], antes = i ? serie.real[i - 1] : null;
+        if (!hay(real) && !hay(plan)) { quitar(); return; }
+        guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i)); guia.setAttribute('visibility', 'visible');
+        globo.innerHTML = '<b>' + datos.meses[i].largo + '</b>' +
+            (hay(real) ? '<div><span>Hay</span><strong>' + euro(real) + '</strong></div>' : '') +
+            (hay(real) && hay(antes) ? '<div><span>En el mes</span><span>' + firmado(real - antes) + '</span></div>' : '') +
+            (hay(plan) ? '<div class="neu"><span>Presupuesto</span><span>' + euro(plan) + '</span></div>' : '') +
+            (datos.compras[i] ? '<div>Compra de ' + seguro(datos.compras[i]) + '</div>' : '');
+        const ancho = globo.offsetWidth;
+        globo.style.left = Math.max(0, Math.min(W - ancho, x(i) - ancho / 2)) + 'px';
+        globo.style.top = Math.max(0, y(hay(real) ? real : plan) - globo.offsetHeight - 14) + 'px';
+        globo.classList.add('visible');
+    };
+    const quitar = () => { globo.classList.remove('visible'); guia.setAttribute('visibility', 'hidden'); };
+    svg.onpointermove = svg.onpointerdown = senalar;
+    svg.onpointerleave = quitar;
 }
 
-function ponYtd(el, valor, tieneEnero) {
-    if (!el) return;
-    el.classList.remove('pos', 'neg');
-    if (!tieneEnero || valor === null || valor === undefined) {
-        el.style.display = 'none';
+/* ── Ritmo y proyección. Las casas no tienen ritmo: con el total elegido se
+      enseña el del patrimonio financiero. ── */
+const lectura = () => analisis[metrica === 'liquidez' ? 'liquidez' : 'patrimonio'];
+
+function ritmo() {
+    const a = lectura(), caja = $('evo-ritmo'), det = $('evo-ritmo-detalle');
+    ['mas-ritmo', 'mas-futuro'].forEach((id) => { $(id).hidden = !a.n_meses; });
+    if (!a.n_meses) {
+        caja.innerHTML = '<p class="evo-nota">Con dos meses seguidos apuntados y ya terminados verás aquí cuánto entra, cuánto sale y cuánto queda.</p>';
         return;
     }
-    el.style.display = '';
-    const positivo = valor >= 0;
-    el.classList.add(positivo ? 'pos' : 'neg');
-    el.textContent = (positivo ? '▲ ' : '▼ ') + euro0(valor) + ' YTD';
+    const inversion = metrica === 'liquidez';
+    const sub = {ingreso: 'nóminas y demás', gasto: inversion ? 'gastos y lo invertido' : 'gastos', ahorro: inversion ? 'se queda en las cuentas' : 'ahorro e inversión'};
+    caja.innerHTML = '<div class="evo-tipico">' + [['Entra', 'ingreso'], ['Sale', 'gasto'], ['Queda', 'ahorro']].map(([nombre, k]) =>
+        '<div><div class="nom">' + nombre + '</div><div class="val">' + euro(a.real[k].media) + '</div><div class="sub">' + sub[k] + '</div></div>').join('') + '</div>' +
+        '<p class="evo-nota">' + (a.n_meses === 1 ? 'Con el único mes terminado que se puede medir.' : 'Con ' + a.n_meses + ' meses ya terminados.') +
+        (analisis.sin_contar.length ? ' Sin contar ' + seguro(analisis.sin_contar.join('; ')) + '.' : '') + '</p>';
+
+    const desvio = (v, mejorSiSube) => '<td class="' + (Math.abs(v) < 1 ? 'neu' : (v > 0) === mejorSiSube ? 'pos' : 'neg') + '">' + firmado(v) + '</td>';
+    det.innerHTML = a.avisos.map((v) => '<p class="evo-consejo ' + v.tono + '">' + seguro(v.texto) + '</p>').join('') +
+        '<div class="evo-tabla-marco"><table class="evo-tabla"><thead><tr><th></th><th>Presupuesto</th><th>Media real</th><th>Diferencia</th></tr></thead><tbody>' +
+        [['Entra', 'ingreso', true], ['Sale', 'gasto', false], ['Queda', 'ahorro', true]].map(([nombre, k, sube]) =>
+            '<tr><td>' + nombre + '</td><td class="plan">' + euro(a.presupuesto[k]) + '</td><td>' + euro(a.real[k].media) + '</td>' + desvio(a.desvio[k].media, sube) + '</tr>').join('') +
+        '</tbody></table></div><div class="evo-sub">Mes a mes</div><div class="evo-tabla-marco"><table class="evo-tabla"><thead><tr><th>Mes</th><th>Entra</th><th>Sale</th><th>Queda</th><th>Frente al plan</th></tr></thead><tbody>' +
+        a.meses.slice().reverse().map((m) => '<tr><td><a href="{% url 'extractos:listar' %}?anio=' + m.año + '&mes=' + m.mes + '">' + MESES[m.mes] + ' ' + m.año + '</a></td><td>' +
+            euro(m.ingreso) + '</td><td>' + euro(m.gasto) + '</td><td>' + euro(m.ahorro) + '</td>' + desvio(m.ahorro - m.ahorro_prev, true) + '</tr>').join('') + '</tbody></table></div>';
 }
 
-function ponObjetivo(el, diff, valido) {
-    if (!el) return;
-    el.classList.remove('pos', 'neg');
-    if (!valido || diff === null || diff === undefined) {
-        el.classList.add('oculto');
-        el.innerHTML = '';
-        return;
-    }
-    el.classList.remove('oculto');
-    const positivo = diff >= 0;
-    el.classList.add(positivo ? 'pos' : 'neg');
-    const icono = positivo ? '#i-check' : '#i-alert';
-    const texto = positivo
-        ? 'Vas por buen camino: ' + euro0(diff) + ' por encima de lo esperado'
-        : 'Estás ' + euro0(Math.abs(diff)) + ' por debajo del objetivo';
-    el.innerHTML = '<svg class="icon"><use href="' + icono + '"/></svg><span>' + texto + '</span>';
-}
-
-function refrescarEstado(estado) {
-    if (!estado) return;
-
-    Object.keys(estado.meses || {}).forEach((mes) => {
-        const m = estado.meses[mes];
-        const card = document.querySelector('.evo-month-card[data-mes="' + mes + '"]');
-        if (!card) return;
-        ponValorOVacio(card.querySelector('.js-mes-liquidez'), m.liquidez);
-        ponValorOVacio(card.querySelector('.js-mes-patrimonio'), m.patrimonio);
-        ponAhorro(card.querySelector('.js-mes-ahorro'), m.ahorro_neto);
-        ponValorOVacio(card.querySelector('.js-mes-ingresos'), m.ingreso);
-        ponValorOVacio(card.querySelector('.js-mes-ingresos-body'), m.ingreso);
-        Object.keys(m.saldos || {}).forEach((fondoId) => {
-            const td = card.querySelector('.celda-editable[data-fondo-id="' + fondoId + '"]');
-            if (!td || td.querySelector('.cell-input')) return;
-            const sd = m.saldos[fondoId];
-            const raw = sd.valor === null ? '' : String(sd.valor);
-            td.dataset.valor = raw;
-            td.querySelector('.cell-display').innerHTML = formatearValor(raw, td.dataset.color, sd.arrastrado_de);
-        });
-        const cuadre = card.querySelector('.evo-cuadre');
-        if (cuadre) { cuadre.removeAttribute('data-cargado'); if (cuadre.open) cargarCuadre(cuadre); }
-    });
-
-    const r = estado.resumen || {};
-    ponValorOVacio(document.querySelector('.js-res-liquidez'), r.liquidez_actual);
-    ponValorOVacio(document.querySelector('.js-res-patrimonio'), r.patrimonio_financiero_actual);
-    ponYtd(document.querySelector('.js-res-liquidez-ytd'), r.crecimiento_liquidez_ytd, r.tiene_enero);
-    ponYtd(document.querySelector('.js-res-patrimonio-ytd'), r.crecimiento_patrimonio_ytd, r.tiene_enero);
-    ponObjetivo(document.querySelector('.js-res-liquidez-objetivo'), r.diff_liquidez, r.comparacion_valida);
-    ponObjetivo(document.querySelector('.js-res-patrimonio-objetivo'), r.diff_patrimonio, r.comparacion_valida);
-
-    if (estado.grafico) {
-        datosGrafico = estado.grafico;
-        renderGrafico();
-    }
-    if (estado.analisis) {
-        datosAnalisis = estado.analisis;
-        renderRitmo();
-        renderProyeccion();
-    }
-}
-
-/* ============================================================
-   GRÁFICO: AHORRO ACUMULADO ESPERADO (presupuesto) VS. REAL
-   SVG dibujado a mano (sin librerías externas), responsive
-   (viewBox = tamaño real en px, sin deformar círculos) y con
-   escala relativa (ahorro acumulado desde 0), de forma que la
-   desviación entre lo previsto y lo real se ve con claridad.
-   Incluye animación de trazado, relleno degradado, punto radar
-   pulsante en el mes actual y tooltip al pasar el cursor.
-   ============================================================ */
-
-let datosGrafico = JSON.parse(document.getElementById('evo-chart-data').textContent);
-let metricaActual = 'liquidez';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const SCH_GREEN = 'var(--success-2)';
-const PAD_L = 58, PAD_R = 16, PAD_T = 16, PAD_B = 30;
-
-function svgEl(tipo, attrs) {
-    const el = document.createElementNS(SVG_NS, tipo);
-    for (const k in attrs) el.setAttribute(k, attrs[k]);
-    return el;
-}
-
-function formatoEuro(v) {
-    return Math.round(v).toLocaleString('es-ES', {useGrouping: 'always'}) + ' €';
-}
-
-function renderGrafico() {
-    const svg = document.getElementById('evo-chart-svg');
-    const tooltip = document.getElementById('evo-tooltip');
-    if (!svg || !datosGrafico) return;
-    svg.innerHTML = '';
-
-    // Dimensiones reales en px → viewBox 1:1 (nada de estirado).
-    const rect = svg.getBoundingClientRect();
-    const W = Math.max(rect.width || svg.clientWidth || 720, 320);
-    const H = rect.height || 300;
-    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-
-    const serie = datosGrafico[metricaActual] || {};
-    const esperado = serie.esperado || [];
-    const real = serie.real || [];
-    const esperadoAbs = serie.esperado_abs || [];
-    const realAbs = serie.real_abs || [];
-    const meses = datosGrafico.meses || [];
-    const n = meses.length || 12;
-
-    const x = (i) => PAD_L + (i / (n - 1)) * (W - PAD_L - PAD_R);
-
-    const todos = esperado.concat(real).filter(v => v !== null && v !== undefined);
-    const anual = serie.esperado_anual || 0;
-    let yMin = 0, yMax = 1;
-    if (todos.length) {
-        // Escala relativa: de 0 (o el mínimo si hay meses en negativo) hasta
-        // lo que se espera ahorrar en todo el año (o el real si lo supera).
-        yMin = Math.min(0, ...todos);
-        yMax = Math.max(anual, ...todos);
-        if (yMax <= yMin) yMax = yMin + 1000;
-        const margen = (yMax - yMin) * 0.12;
-        yMax += margen;
-        if (yMin < 0) yMin -= margen;
-    }
-    const y = (v) => H - PAD_B - ((v - yMin) / (yMax - yMin)) * (H - PAD_T - PAD_B);
-
-    if (!todos.length) {
-        const t = svgEl('text', {x: W / 2, y: H / 2, 'text-anchor': 'middle',
-            'font-size': '13', fill: 'currentColor', opacity: '0.5'});
-        t.textContent = 'Registra saldos mensuales para ver la evolución.';
-        svg.appendChild(t);
-        return;
-    }
-
-    // Guías horizontales + etiquetas eje Y
-    const pasos = 4;
-    for (let i = 0; i <= pasos; i++) {
-        const valor = yMin + (yMax - yMin) * (i / pasos);
-        const ly = y(valor);
-        svg.appendChild(svgEl('line', {x1: PAD_L, x2: W - PAD_R, y1: ly, y2: ly,
-            stroke: 'currentColor', 'stroke-opacity': '0.08'}));
-        const label = svgEl('text', {x: PAD_L - 8, y: ly + 4, 'text-anchor': 'end',
-            'font-size': '10', fill: 'currentColor', opacity: '0.55'});
-        label.textContent = formatoEuro(valor);
-        svg.appendChild(label);
-    }
-
-    // Etiquetas eje X
-    meses.forEach((nombre, i) => {
-        const label = svgEl('text', {x: x(i), y: H - 9, 'text-anchor': 'middle',
-            'font-size': '10', fill: 'currentColor', opacity: '0.55'});
-        label.textContent = nombre;
-        svg.appendChild(label);
-    });
-
-    // Helpers de trazado
-    function puntos(vals) {
-        const pts = [];
-        vals.forEach((v, i) => { if (v !== null && v !== undefined) pts.push([i, v]); });
-        return pts;
-    }
-    function pathDesde(pts) {
-        return pts.map((p, k) => (k === 0 ? 'M' : 'L') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join(' ');
-    }
-
-    const ptsEsp = puntos(esperado);
-    const ptsReal = puntos(real);
-
-    // Línea esperada (gris discontinua)
-    if (ptsEsp.length) {
-        svg.appendChild(svgEl('path', {d: pathDesde(ptsEsp), fill: 'none',
-            stroke: 'var(--muted)', 'stroke-width': '2', 'stroke-dasharray': '6 5',
-            'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: '0.75'}));
-    }
-
-    // Área degradada bajo la línea real
-    if (ptsReal.length >= 2) {
-        const defs = svgEl('defs', {});
-        const grad = svgEl('linearGradient', {id: 'evoGrad', x1: '0', y1: '0', x2: '0', y2: '1'});
-        grad.appendChild(svgEl('stop', {offset: '0%', 'stop-color': SCH_GREEN, 'stop-opacity': '0.28'}));
-        grad.appendChild(svgEl('stop', {offset: '100%', 'stop-color': SCH_GREEN, 'stop-opacity': '0'}));
-        defs.appendChild(grad);
-        svg.appendChild(defs);
-
-        const base = H - PAD_B;
-        const areaD = pathDesde(ptsReal) +
-            ' L' + x(ptsReal[ptsReal.length - 1][0]).toFixed(1) + ',' + base.toFixed(1) +
-            ' L' + x(ptsReal[0][0]).toFixed(1) + ',' + base.toFixed(1) + ' Z';
-        svg.appendChild(svgEl('path', {d: areaD, fill: 'url(#evoGrad)', class: 'evo-area-real'}));
-    }
-
-    // Línea real (verde Schneider) con animación de trazado
-    if (ptsReal.length) {
-        const pReal = svgEl('path', {d: pathDesde(ptsReal), fill: 'none',
-            stroke: SCH_GREEN, 'stroke-width': '3', 'stroke-linecap': 'round',
-            'stroke-linejoin': 'round', class: 'evo-linea-real'});
-        svg.appendChild(pReal);
-        // Longitud aproximada para la animación de trazado.
-        try {
-            const len = pReal.getTotalLength();
-            pReal.style.setProperty('--dash', len);
-        } catch (e) { pReal.style.setProperty('--dash', '1200'); }
-
-        // Puntos reales (con retardo escalonado)
-        ptsReal.forEach((p, k) => {
-            const c = svgEl('circle', {cx: x(p[0]), cy: y(p[1]), r: 4,
-                fill: SCH_GREEN, stroke: 'var(--surface)', 'stroke-width': '1.5',
-                class: 'evo-punto-real'});
-            c.style.animationDelay = (0.5 + k * 0.08) + 's';
-            svg.appendChild(c);
-        });
-    }
-
-    // Punto radar pulsante en el último dato real
-    const idxRadar = datosGrafico.ultimo_real_idx;
-    if (idxRadar !== null && idxRadar !== undefined &&
-        real[idxRadar] !== null && real[idxRadar] !== undefined) {
-        const cx = x(idxRadar), cy = y(real[idxRadar]);
-        const pulso = svgEl('circle', {cx: cx, cy: cy, r: 5, fill: 'none',
-            stroke: SCH_GREEN, 'stroke-width': '2'});
-        // Pulso vía SMIL (fiable en Safari/Chrome).
-        pulso.appendChild(svgEl('animate', {attributeName: 'r', values: '5;18',
-            dur: '2s', repeatCount: 'indefinite'}));
-        pulso.appendChild(svgEl('animate', {attributeName: 'opacity', values: '0.9;0',
-            dur: '2s', repeatCount: 'indefinite'}));
-        svg.appendChild(pulso);
-        svg.appendChild(svgEl('circle', {cx: cx, cy: cy, r: 5.5, fill: SCH_GREEN,
-            stroke: 'var(--surface)', 'stroke-width': '2'}));
-    }
-
-    // Capa transparente para el tooltip (una franja vertical por mes)
-    meses.forEach((nombre, i) => {
-        const rExp = esperadoAbs[i], rReal = realAbs[i];
-        if ((rExp === null || rExp === undefined) && (rReal === null || rReal === undefined)) return;
-        const franja = svgEl('rect', {
-            x: x(i) - (W - PAD_L - PAD_R) / (n - 1) / 2, y: PAD_T,
-            width: (W - PAD_L - PAD_R) / (n - 1), height: H - PAD_T - PAD_B,
-            fill: 'transparent'});
-        franja.style.cursor = 'crosshair';
-        franja.addEventListener('mouseenter', () => {
-            let html = '<div class="tt-mes">' + nombre + '</div>';
-            if (rReal !== null && rReal !== undefined)
-                html += '<div class="tt-row tt-real"><span>Real</span><span>' + formatoEuro(rReal) + '</span></div>';
-            if (rExp !== null && rExp !== undefined)
-                html += '<div class="tt-row tt-esp"><span>Esperado</span><span>' + formatoEuro(rExp) + '</span></div>';
-            tooltip.innerHTML = html;
-            tooltip.classList.add('visible');
-            const yRef = (rReal !== null && rReal !== undefined) ? y(real[i]) : y(esperado[i]);
-            tooltip.style.left = x(i) + 'px';
-            tooltip.style.top = yRef + 'px';
-        });
-        franja.addEventListener('mouseleave', () => tooltip.classList.remove('visible'));
-        svg.appendChild(franja);
-    });
-}
-
-/* La métrica (liquidez / patrimonio) es de la página entera: el gráfico, el
-   ritmo real y la proyección hablan siempre de lo mismo, se pulse el selector
-   que se pulse. */
-function cambiarMetrica(metrica) {
-    metricaActual = metrica;
-    document.querySelectorAll('.evo-toggle-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.metrica === metrica);
-    });
-    renderGrafico();
-    renderRitmo();
-    renderProyeccion();
-}
-
-document.querySelectorAll('.evo-toggle-btn').forEach((btn) => {
-    btn.addEventListener('click', () => cambiarMetrica(btn.dataset.metrica));
-});
-
-/* ============================================================
-   RITMO REAL Y PROYECCIONES
-   El servidor manda ya calculadas las medias, medianas y
-   desviaciones frente al presupuesto de los meses cerrados
-   (ver finanzas/analisis_evolucion.py). Aquí solo se pintan,
-   y se recalcula la proyección cuando cambia la rentabilidad
-   estimada, que es lo único que decide el usuario en vivo.
-   ============================================================ */
-
-let datosAnalisis = JSON.parse(document.getElementById('evo-analisis-data').textContent);
-let rentabilidadAnual = 0;
-
-const MESES_CORTOS = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-/* Mirar una fila del detalle y preguntarse «¿y ese mes qué pasó?» es
-   inmediato; ir a buscarlo a mano a Movimientos y volver a filtrar, no. El mes
-   enlaza con sus apuntes, ya filtrados. El año no cambia sin recargar la
-   página, así que basta con el que pintó el servidor. */
-const AÑO_EVOLUCION = {{ año_actual }};
-const URL_MOVIMIENTOS = "{% url 'extractos:listar' %}";
-
-function enlaceDelMes(mes, texto) {
-    return '<a class="evo-mes-link" href="' + URL_MOVIMIENTOS + '?anio=' + AÑO_EVOLUCION +
-        '&mes=' + mes + '" title="Ver los movimientos de ' + MESES_CORTOS[mes] + ' ' +
-        AÑO_EVOLUCION + '">' + texto + '</a>';
-}
-const NOMBRE_METRICA = {liquidez: 'liquidez', patrimonio: 'patrimonio financiero'};
-const ICONO_AVISO = {ok: '#i-check', aviso: '#i-alert', info: '#i-info'};
-/* [etiqueta, clave, subir es mejor] */
-const CONCEPTOS = [
-    ['Ingresos', 'ingreso', true],
-    ['Gastos', 'gasto', false],
-    ['Ahorro', 'ahorro', true],
-];
-
-function euroOpc(v) {
-    return (v === null || v === undefined) ? '—' : euro0(v);
-}
-
-function euroFirmado(v) {
-    if (v === null || v === undefined) return '—';
-    return (v >= 0 ? '+' : '−') + euro0(Math.abs(v));
-}
-
-function claseDesvio(valor, mejorSiSube) {
-    if (valor === null || valor === undefined || Math.abs(valor) < 1) return 'neu';
-    return (valor > 0) === mejorSiSube ? 'pos' : 'neg';
-}
-
-function celdaDesvio(desvio, presupuesto, mejorSiSube) {
-    if (desvio === null || desvio === undefined) return '<td class="neu">—</td>';
-    let pct = '';
-    if (presupuesto) {
-        const p = Math.round(desvio / presupuesto * 100);
-        pct = '<span class="desvio-pct">' + (p >= 0 ? '+' : '−') + Math.abs(p) + ' %</span>';
-    }
-    return '<td class="' + claseDesvio(desvio, mejorSiSube) + '">' + euroFirmado(desvio) + pct + '</td>';
-}
-
-function renderRitmo() {
-    const cont = document.getElementById('evo-ritmo-cuerpo');
-    const nota = document.querySelector('.js-ritmo-meses');
-    if (!cont) return;
-
-    const a = (datosAnalisis || {})[metricaActual];
-    if (!a || !a.n_meses) {
-        if (nota) nota.textContent = '';
-        cont.innerHTML = '<p class="evo-analisis-vacio">Todavía no hay meses que medir. ' +
-            'Con el saldo de dos meses seguidos ya cerrados aparece aquí tu ritmo real: ' +
-            'cuánto ingresas, cuánto gastas y cuánto queda de verdad cada mes.</p>';
-        return;
-    }
-    if (nota) {
-        nota.textContent = 'Sobre ' + a.n_meses + (a.n_meses === 1 ? ' mes cerrado.' : ' meses cerrados.');
-    }
-
-    let filas = '';
-    CONCEPTOS.forEach((c) => {
-        const etiqueta = c[0], clave = c[1], mejorSiSube = c[2];
-        const real = a.real[clave], prev = a.presupuesto[clave], d = a.desvio[clave];
-        filas += '<tr>' +
-            '<td class="concepto">' + etiqueta + '</td>' +
-            '<td>' + euroOpc(real.media) + '</td>' +
-            '<td>' + euroOpc(real.mediana) + '</td>' +
-            '<td class="plan">' + euroOpc(prev) + '</td>' +
-            celdaDesvio(d.media, prev, mejorSiSube) +
-            '</tr>';
-    });
-
-    let tasa = '';
-    if (a.tasa_ahorro.real !== null && a.tasa_ahorro.real !== undefined) {
-        tasa = '<div class="evo-tasa">Tasa de ahorro real <strong>' +
-            a.tasa_ahorro.real.toLocaleString('es-ES', {useGrouping: 'always'}) + ' %</strong>';
-        if (a.tasa_ahorro.presupuesto !== null && a.tasa_ahorro.presupuesto !== undefined) {
-            tasa += ' · presupuestada ' + a.tasa_ahorro.presupuesto.toLocaleString('es-ES', {useGrouping: 'always'}) + ' %';
-        }
-        tasa += '</div>';
-    }
-
-    const avisos = (a.avisos || []).map((av) =>
-        '<div class="evo-aviso evo-aviso--' + av.tono + '">' +
-        '<svg class="icon"><use href="' + ICONO_AVISO[av.tono] + '"/></svg>' +
-        '<span>' + av.texto + '</span></div>').join('');
-
-    const detalle = (a.meses || []).map((m) =>
-        '<tr>' +
-        '<td class="concepto">' + enlaceDelMes(m.mes, MESES_CORTOS[m.mes]) + '</td>' +
-        '<td>' + euroOpc(m.ingreso) + '</td>' +
-        '<td>' + euroOpc(m.gasto) + '</td>' +
-        '<td>' + euroOpc(m.ahorro) + '</td>' +
-        '<td class="' + claseDesvio(m.ahorro - m.ahorro_prev, true) + '">' +
-        euroFirmado(m.ahorro - m.ahorro_prev) + '</td>' +
-        '</tr>').join('');
-
-    cont.innerHTML =
-        '<div class="mini-tabla-wrap"><table class="mini-tabla">' +
-        '<thead><tr><th></th><th>Media<span class="ritmo-sub">al mes</span></th>' +
-        '<th>Mediana<span class="ritmo-sub">mes típico</span></th>' +
-        '<th>Presupuesto<span class="ritmo-sub">al mes</span></th>' +
-        '<th>Desvío<span class="ritmo-sub">media vs. plan</span></th></tr></thead>' +
-        '<tbody>' + filas + '</tbody></table></div>' +
-        tasa +
-        (avisos ? '<div class="evo-avisos">' + avisos + '</div>' : '') +
-        '<details class="evo-detalle"><summary>Detalle mes a mes</summary>' +
-        '<div class="mini-tabla-wrap"><table class="mini-tabla">' +
-        '<thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Ahorro</th>' +
-        '<th>vs. plan</th></tr></thead><tbody>' + detalle + '</tbody></table></div></details>';
-}
-
-/* Mismo cálculo que `proyectar` en analisis_evolucion.py: el capital de hoy
-   más una aportación mensual constante, capitalizando al mes. */
-function proyectarJS(base, ahorroMensual, años, rentabilidad) {
+/* Mismo cálculo que `proyectar` en analisis_evolucion.py. */
+function proyectar(base, ahorro, años) {
     const n = 12 * años;
-    if (!rentabilidad) return base + ahorroMensual * n;
-    const r = Math.pow(1 + rentabilidad, 1 / 12) - 1;
-    const factor = Math.pow(1 + r, n);
-    return base * factor + ahorroMensual * (factor - 1) / r;
+    if (!rentabilidad) return base + ahorro * n;
+    const r = Math.pow(1 + rentabilidad, 1 / 12) - 1, factor = Math.pow(1 + r, n);
+    return base * factor + ahorro * (factor - 1) / r;
 }
 
-function renderProyeccion() {
-    const cont = document.getElementById('evo-proyeccion-cuerpo');
-    const sub = document.querySelector('.js-proy-base');
-    if (!cont) return;
-
-    const a = (datosAnalisis || {})[metricaActual];
-    const horizontes = (datosAnalisis && datosAnalisis.horizontes) || [1, 2, 5, 10];
-    if (!a) return;
-
-    if (sub) {
-        sub.textContent = 'Partiendo de ' + euroOpc(a.base) + ' de ' +
-            NOMBRE_METRICA[metricaActual] + ' hoy y manteniendo el ritmo de ahorro que llevas.';
-    }
-
-    if (!a.escenarios || !a.escenarios.length) {
-        cont.innerHTML = '<p class="evo-analisis-vacio">La proyección necesita saber a qué ritmo ahorras. ' +
-            'En cuanto haya dos meses seguidos con saldo registrado, aquí verás dónde estarías ' +
-            'dentro de 1, 2, 5 y 10 años.</p>';
-        return;
-    }
-
-    const cabecera = '<th>Ritmo</th>' + horizontes.map((h) =>
-        '<th>' + h + (h === 1 ? ' año' : ' años') + '</th>').join('');
-
-    const filas = a.escenarios.map((esc) => {
-        const celdas = horizontes.map((h) => {
-            const valor = proyectarJS(a.base, esc.ahorro_mensual, h, rentabilidadAnual);
-            const clase = (esc.clave === 'media' && h === horizontes[horizontes.length - 1]) ? ' class="destacado"' : '';
-            return '<td' + clase + '>' + euro0(valor) + '</td>';
-        }).join('');
-        const plan = esc.clave === 'presupuesto' ? ' class="plan"' : '';
-        return '<tr' + plan + '><td class="concepto">' + esc.etiqueta +
-            '<span class="ritmo-sub">' + euro0(esc.ahorro_mensual) + ' al mes</span></td>' +
-            celdas + '</tr>';
-    }).join('');
-
-    const real = a.escenarios.find((e) => e.clave === 'media');
-    const plan = a.escenarios.find((e) => e.clave === 'presupuesto');
-    let comparativa = '';
-    if (real && plan) {
-        const h = horizontes[horizontes.length - 1];
-        const dif = proyectarJS(a.base, real.ahorro_mensual, h, rentabilidadAnual) -
-                    proyectarJS(a.base, plan.ahorro_mensual, h, rentabilidadAnual);
-        comparativa = 'A ' + h + ' años, tu ritmo real deja <strong>' + euro0(Math.abs(dif)) +
-            (dif >= 0 ? '</strong> más' : '</strong> menos') + ' que cumplir el presupuesto al pie de la letra. ';
-    }
-
-    cont.innerHTML =
-        '<div class="mini-tabla-wrap"><table class="mini-tabla">' +
-        '<thead><tr>' + cabecera + '</tr></thead>' +
-        '<tbody>' + filas + '</tbody></table></div>' +
-        '<p class="evo-analisis-nota">' + comparativa +
-        'No cuenta inmuebles ni más revalorización que la que elijas arriba.</p>';
+function futuro() {
+    const a = lectura();
+    if (!a.escenarios.length) { $('evo-futuro').textContent = ''; return; }
+    const nombres = {media: 'Como hasta ahora', mediana: 'Como un mes típico', presupuesto: 'Cumpliendo el presupuesto'};
+    $('evo-futuro').innerHTML = '<div class="evo-tabla-marco"><table class="evo-tabla"><thead><tr><th></th>' +
+        analisis.horizontes.map((h) => '<th>' + h + (h === 1 ? ' año' : ' años') + '</th>').join('') + '</tr></thead><tbody>' +
+        ['media', 'mediana', 'presupuesto'].map((k) => a.escenarios.find((e) => e.clave === k)).filter(Boolean).map((e) =>
+            '<tr class="' + (e.clave === 'presupuesto' ? 'plan' : '') + '"><td>' + nombres[e.clave] + '<small>' + euro(e.ahorro_mensual) + ' al mes</small></td>' +
+            analisis.horizontes.map((h) => '<td>' + euro(proyectar(a.base, e.ahorro_mensual, h)) + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table></div><p class="evo-nota">Partiendo de ' + euro(a.base) + (metrica === 'liquidez' ? ' de liquidez' : ' de patrimonio financiero') + '. Sin contar las casas.</p>';
 }
 
-const selectorRentabilidad = document.getElementById('evo-rentabilidad');
-if (selectorRentabilidad) {
-    selectorRentabilidad.addEventListener('change', () => {
-        rentabilidadAnual = parseFloat(selectorRentabilidad.value) || 0;
-        renderProyeccion();
+function pintar() {
+    raiz.dataset.metrica = metrica;
+    raiz.querySelectorAll('.evo-cifra').forEach((b) => b.setAttribute('aria-pressed', b.dataset.metrica === metrica));
+    dibujar(); ritmo(); futuro();
+}
+function leerDatos() {
+    datos = JSON.parse($('evo-datos').textContent);
+    analisis = JSON.parse($('evo-analisis').textContent);
+    $('evo-rentabilidad').value = String(rentabilidad);
+    pintar();
+}
+
+/* ── Apuntar un saldo en el sitio: se guarda al salir y se vuelve a pedir lo
+      que cambia, dejando abierto lo que estaba abierto ── */
+let pedido = 0, pendiente = false, tocada = '';
+async function refrescar() {
+    if (vivo.querySelector('.cell-input')) { pendiente = true; return; }
+    pendiente = false;
+    const mio = ++pedido;
+    const r = await fetch(location.href, {headers: {'X-Requested-With': 'XMLHttpRequest'}}).catch(() => null);
+    if (!r || !r.ok || mio !== pedido) return;
+    const nuevo = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('evo-vivo');
+    if (!nuevo) { location.reload(); return; }
+    // Mientras llegaba se ha podido empezar a escribir otro saldo.
+    if (vivo.querySelector('.cell-input')) { pendiente = true; return; }
+    const foco = document.activeElement && document.activeElement.id;
+    // Lo que se acaba de tocar no se mueve de sitio aunque arriba cambie algo.
+    const alto = () => ($(tocada) || vivo).getBoundingClientRect().top, antes = alto();
+    vivo.querySelectorAll('details[id][open]').forEach((d) => { const n = nuevo.querySelector('#' + d.id); if (n) n.open = true; });
+    vivo.replaceChildren(...nuevo.childNodes);
+    leerDatos();
+    vivo.querySelectorAll('.evo-cuadre[open]').forEach(cuadre);
+    if (foco && $(foco)) $(foco).focus({preventScroll: true});
+    scrollBy({top: alto() - antes, behavior: 'instant'});
+}
+
+function editar(celda) {
+    if (celda.querySelector('.cell-input')) return;
+    tocada = celda.id;
+    const v = celda.querySelector('.v'), original = celda.dataset.valor;
+    const campo = document.createElement('input');
+    Object.assign(campo, {type: 'number', step: '0.01', inputMode: 'decimal', className: 'cell-input', value: original});
+    campo.setAttribute('aria-label', 'Saldo');
+    v.style.display = 'none'; celda.appendChild(campo); campo.focus(); campo.select();
+    let hecho = false;
+    const cerrar = () => { campo.remove(); v.style.display = ''; if (pendiente) refrescar(); };
+    campo.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); campo.blur(); }
+        if (e.key === 'Escape') { hecho = true; cerrar(); celda.focus({preventScroll: true}); }
+    });
+    campo.addEventListener('click', (e) => e.stopPropagation());
+    campo.addEventListener('blur', async () => {
+        if (hecho) return;
+        hecho = true;
+        const valor = campo.value.trim();
+        if (valor === original && !campo.validity.badInput) { cerrar(); return; }
+        celda.classList.add('celda-guardando');
+        let bien = false;
+        try {
+            if (campo.validity.badInput) throw new Error();
+            const r = await fetch("{% url 'finanzas:registrar_saldo_fondo' %}", {
+                method: 'POST',
+                headers: {'X-CSRFToken': (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || document.querySelector('[name=csrfmiddlewaretoken]').value, 'X-Requested-With': 'XMLHttpRequest'},
+                body: new URLSearchParams({fondo_id: celda.dataset.fondo, mes: celda.dataset.mes, 'año': celda.dataset.anio, saldo: valor}),
+            });
+            bien = r.ok && (await r.json()).ok;
+        } catch (e) { /* se marca abajo */ }
+        celda.classList.remove('celda-guardando');
+        if (bien) {
+            celda.dataset.valor = valor;
+            v.textContent = valor === '' ? '—' : euro(Number(valor));
+            pendiente = true;
+        } else {
+            celda.classList.add('celda-error');
+            celda.title = 'No se ha podido guardar';
+        }
+        cerrar();
     });
 }
 
-let _resizeTimer = null;
-window.addEventListener('resize', () => {
-    clearTimeout(_resizeTimer);
-    _resizeTimer = setTimeout(renderGrafico, 150);
-});
+function cuadre(det) {
+    const cuerpo = det.querySelector('.evo-cuadre-cuerpo');
+    fetch("{% url 'extractos:cuadre' %}?anio=" + det.dataset.anio + '&mes=' + det.dataset.mes, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+        .then((r) => { if (!r.ok) throw new Error(); return r.text(); })
+        .then((html) => { cuerpo.innerHTML = html; })
+        .catch(() => { cuerpo.innerHTML = '<span class="cq-muted">No se pudo calcular el cuadre.</span>'; });
+}
 
-renderGrafico();
-renderRitmo();
-renderProyeccion();
+function casa(b) {
+    $('modal-prop-titulo').textContent = b.dataset.nombre + ', ' + b.dataset.cuando.toLowerCase();
+    $('modal-prop-id').value = b.dataset.casa; $('modal-prop-mes').value = b.dataset.mes; $('modal-prop-año').value = b.dataset.anio;
+    $('modal-prop-valor').value = b.dataset.valor; $('modal-prop-deuda').value = b.dataset.deuda;
+    $('modal-propiedad').classList.add('active');
+    $('modal-prop-valor').focus();
+}
+
+raiz.addEventListener('click', (e) => {
+    const boton = e.target.closest('.evo-cifra, [data-abrir-mes], [data-casa], .celda-editable');
+    if (!boton) return;
+    if (boton.matches('.evo-cifra')) {
+        metrica = boton.dataset.metrica;
+        try { localStorage.setItem('evo-metrica', metrica); } catch (err) { /* da igual */ }
+        pintar();
+    } else if (boton.dataset.abrirMes) {
+        const mes = $('mes-' + boton.dataset.abrirMes);
+        mes.open = true; mes.scrollIntoView({block: 'start'});
+    } else if (boton.dataset.casa) casa(boton);
+    else editar(boton);
+});
+raiz.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('.celda-editable')) { e.preventDefault(); editar(e.target); }
+});
+raiz.addEventListener('change', (e) => { if (e.target.id === 'evo-rentabilidad') { rentabilidad = parseFloat(e.target.value) || 0; futuro(); } });
+raiz.addEventListener('toggle', (e) => { if (e.target.matches('.evo-cuadre') && e.target.open) cuadre(e.target); }, true);
+
+window.cerrarModales = () => document.querySelectorAll('.modal-overlay').forEach((m) => m.classList.remove('active'));
+document.querySelectorAll('.modal-overlay').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) cerrarModales(); }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModales(); });
+
+let espera;
+addEventListener('resize', () => { clearTimeout(espera); espera = setTimeout(dibujar, 150); });
+leerDatos();
+})();
 </script>
 {% endblock %}

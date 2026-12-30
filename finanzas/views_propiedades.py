@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from . import costes_activo, hipoteca_propiedad, rentabilidad
 from .alquiler import _es_hipoteca
-from .peticion import anio_valido
+from .peticion import anio_valido, destino_seguro
 from .models import CategoriaGasto, PartidaGasto, Propiedad, HistorialPropiedad
 
 MESES_NOMBRES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
@@ -337,8 +337,7 @@ def registrar_historial(request):
                 propiedad.save(update_fields=['valor_actual', 'deuda_hipotecaria'])
             messages.success(request, f"'{propiedad.nombre}' {mes}/{año}: actualizado.")
 
-    año_redirect = request.POST.get('año', datetime.date.today().year)
-    return redirect(f"/finanzas/evolucion/?año={año_redirect}")
+    return redirect(destino_seguro(request, request.POST.get('destino'), reverse('finanzas:vista_evolucion')))
 
 
 @login_required
