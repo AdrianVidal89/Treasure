@@ -1548,6 +1548,11 @@ class SubsobreFondo(models.Model):
         help_text='Si se indica, el importe es lo que suma ese bloque del presupuesto, '
                   'y se actualiza solo al añadir o cambiar gastos.',
     )
+    # «Todo lo fijo menos la hipoteca»: el bloque se sigue entero, también lo
+    # que se añada después, y solo se quita lo que esté aquí.
+    partidas_excluidas = models.ManyToManyField('PartidaGasto', blank=True,
+        related_name='excluida_de_subsobres',
+        help_text='Solo con un bloque: los gastos que no entran en este envío.')
     # Importes que no se teclean, sino que salen de cómo va el mes.
     CALCULO_CHOICES = [
         ('resto', 'Todo lo que sobre en la cuenta'),
@@ -1593,13 +1598,41 @@ class SubsobreFondo(models.Model):
             if limites_bloque is None:
                 from . import presupuesto
                 limites_bloque = presupuesto.por_bloque(self.fondo.hogar_id)
-            return limites_bloque.get(self.bloque) or Decimal('0')
+            total = limites_bloque.get(self.bloque) or Decimal('0')
+            return max(total - sum(p.importe_mensual for p in self.excluidas), Decimal('0'))
 
         # Se filtra en Python para aprovechar el prefetch del motor.
         partidas = [p for p in self.partidas_vinculadas.all() if p.activo]
         if partidas:
             return sum(p.importe_mensual for p in partidas)
         return self.importe_manual or Decimal('0')
+
+    @property
+    def excluidas(self):
+        """Los gastos quitados que siguen contando en el bloque. En Python, para
+        aprovechar el prefetch del motor."""
+        if not self.bloque:
+            return []
+        return [p for p in self.partidas_excluidas.all()
+                if p.activo and p.periodicidad != 'puntual' and p.tipo_bloque == self.bloque]
+
+    @property
+    def elegidas(self):
+        """Los gastos concretos que mueve, si no sigue a un bloque ni a un cálculo."""
+        if self.bloque or self.calculo:
+            return []
+        return [p for p in self.partidas_vinculadas.all() if p.activo]
+
+    @property
+    def que_gastos(self):
+        """«Fijos, menos Hipoteca» o «Luz y Agua»: para leerlo de un vistazo."""
+        def _lista(partidas):
+            nombres = [p.nombre for p in partidas]
+            return f'{len(nombres)} gastos' if len(nombres) > 2 else ' y '.join(nombres)
+        if self.bloque:
+            menos = self.excluidas
+            return self.get_bloque_display() + (f', menos {_lista(menos)}' if menos else '')
+        return _lista(self.elegidas)
 
     @property
     def importe_calculado(self):

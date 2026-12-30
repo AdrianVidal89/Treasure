@@ -12,7 +12,7 @@ from .ahorro import desglose_ahorro
 from .distribucion import calcular_flujos, orden_de_cuentas
 
 
-class FlujosEntreCuentasTests(TestCase):
+class BaseFlujos(TestCase):
     def setUp(self):
         from core.models import Hogar
         from .models import CategoriaGasto, FondoFamiliar, FuenteIngreso
@@ -81,6 +81,8 @@ class FlujosEntreCuentasTests(TestCase):
 
     # ── El caso de casa ─────────────────────────────────────────────────
 
+
+class FlujosEntreCuentasTests(BaseFlujos):
     def test_irene_deja_lo_de_sus_gastos_y_el_resto_sigue_de_cuenta_en_cuenta(self):
         self.gasto('Gimnasio', '100', de=self.irene)            # personal: va solo a su cuenta
         self.gasto('Luz', '200', fondo=self.nomina)             # de todos, cargado en su cuenta
@@ -449,3 +451,94 @@ class FlujosEntreCuentasTests(TestCase):
         self.assertEqual(despues['entradas'][0]['importe'], D('4200'))
         r = self.client.get(reverse('finanzas:vista_distribucion'), {'mes': 5, 'anio': anio})
         self.assertContains(r, 'Aquí cobra Irene')
+
+
+class ElegirGastosTests(BaseFlujos):
+    """Mandar unos gastos concretos, o un bloque entero menos alguno."""
+
+    def setUp(self):
+        super().setUp()
+        self.conjunta.cobran.add(self.adrian, self.irene)
+        self.hipoteca = self.gasto('Hipoteca', '900', self.conjunta)
+        self.luz = self.gasto('Luz', '100', self.conjunta)
+        self.agua = self.gasto('Agua', '40', self.provision)
+
+    def crear(self, **datos):
+        from .models import SubsobreFondo
+        self.client.post(reverse('finanzas:crear_subsobres', args=[self.conjunta.id]),
+                         {'fondo_destino_id': self.provision.id, **datos})
+        return SubsobreFondo.objects.first()
+
+    def movido(self):
+        return [ss['importe'] for fa in self.flujo()['fondos_aportaciones'] for ss in fa['subsobres']]
+
+    def quedan(self, fondo):
+        return next(fa['queda'] for fa in self.flujo()['fondos_aportaciones'] if fa['fondo'] == fondo)
+
+    def test_unos_gastos_concretos_y_que_los_pague_la_otra_cuenta(self):
+        ss = self.crear(modo_importe='gastos', partida_ids=f'{self.luz.id},{self.agua.id}', que_los_pague='1')
+        self.assertEqual(self.movido(), [D('140')])
+        self.luz.refresh_from_db()
+        self.assertEqual(self.luz.fondo_asignado, self.provision)
+        self.hipoteca.refresh_from_db()
+        self.assertEqual(self.hipoteca.fondo_asignado, self.conjunta)
+        self.assertEqual(self.quedan(self.provision), 0)
+        # Si el gasto cambia, el envío también.
+        self.luz.importe = D('110')
+        self.luz.save()
+        self.assertEqual(self.movido(), [D('150')])
+        # Pasarlo a un importe fijo se olvida de los gastos.
+        self.client.post(reverse('finanzas:editar_subsobres', args=[ss.id]), {
+            'modo_importe': 'fijo', 'importe_manual': '75', 'fondo_destino_id': self.provision.id})
+        self.assertEqual(self.movido(), [D('75')])
+
+    def test_sin_pedirlo_no_cambia_quien_paga(self):
+        self.crear(modo_importe='gastos', partida_ids=str(self.luz.id))
+        self.luz.refresh_from_db()
+        self.assertEqual(self.luz.fondo_asignado, self.conjunta)
+
+    def test_un_gasto_personal_tambien_pasa_a_la_otra_cuenta(self):
+        gimnasio = self.gasto('Gimnasio', '30', de=self.adrian)   # lo paga sola donde cobra
+        self.crear(modo_importe='gastos', partida_ids=str(gimnasio.id), que_los_pague='1')
+        gimnasio.refresh_from_db()
+        self.assertEqual(gimnasio.fondo_asignado, self.provision)
+        self.assertEqual(self.quedan(self.provision), D('-40'))   # el agua no se la manda nadie
+
+    def test_un_bloque_menos_un_gasto_recoge_los_nuevos(self):
+        ss = self.crear(modo_importe='bloque', bloque='fijo', menos_ids=str(self.hipoteca.id))
+        self.assertEqual(self.movido(), [D('140')])
+        self.assertEqual(ss.que_gastos, f'{ss.get_bloque_display()}, menos Hipoteca')
+        self.gasto('Internet', '50', self.provision)
+        self.assertEqual(self.movido(), [D('190')])
+        r = self.client.get(reverse('finanzas:vista_distribucion'))
+        self.assertContains(r, 'menos Hipoteca')
+        self.assertContains(r, f'data-menos="{self.hipoteca.id}"')
+        # Borrar o apagar el gasto quitado no resta de donde ya no está.
+        self.hipoteca.activo = False
+        self.hipoteca.save()
+        self.assertEqual(self.movido(), [D('190')])
+
+    def test_no_se_guarda_sin_gastos_ni_con_los_de_otra_casa(self):
+        from core.models import Hogar
+        from .models import PartidaGasto
+        ajeno = PartidaGasto.objects.create(
+            hogar=Hogar.objects.create(nombre='Otra'), nombre='Ajeno', importe=D('10'), periodicidad='mensual')
+        todos = ','.join(str(g.id) for g in (self.hipoteca, self.luz, self.agua))
+        for datos in ({'modo_importe': 'gastos', 'partida_ids': ''},
+                      {'modo_importe': 'gastos', 'partida_ids': f'{ajeno.id},x'},
+                      {'modo_importe': 'bloque', 'bloque': 'fijo', 'menos_ids': todos}):
+            self.assertIsNone(self.crear(**datos))
+
+    def test_los_meses_cerrados_no_cambian(self):
+        from .cierres import congelar_meses_cerrados, flujo_del_mes
+        from .models import CierreMensual
+        ss = self.crear(modo_importe='bloque', bloque='fijo')
+        CierreMensual.objects.all().delete()   # la foto, con el envío ya creado
+        congelar_meses_cerrados(self.hogar, 2026)
+        self.client.post(reverse('finanzas:editar_subsobres', args=[ss.id]), {
+            'modo_importe': 'bloque', 'bloque': 'fijo', 'menos_ids': str(self.hipoteca.id),
+            'fondo_destino_id': self.provision.id, 'que_los_pague': '1'})
+        importe = lambda mes: [x['importe'] for fa in flujo_del_mes(self.hogar, mes, 2026)['fondos_aportaciones']
+                               for x in fa['subsobres']]
+        self.assertEqual(importe(6), [D('1040')])
+        self.assertEqual(importe(12), [D('140')])
