@@ -50,6 +50,7 @@ categorías por bloque, provisiones y activos).
             {% elif m.es_reparto_reserva %}<span class="ext-badge-reserva" title="Dinero sacado de la reserva y repartido entre {{ m.partes.all|length }} pagos (los trozos van debajo). No cuenta como ingreso: rebaja esos pagos.">de la reserva</span>
             {% elif m.es_reembolso %}<button type="button" class="ext-badge-reembolso ext-compartir-abrir" data-mov-id="{{ m.reembolsa_id }}"
                 title="Te devuelve tu parte de «{{ m.reembolsa.concepto }}» ({{ m.reembolsa.fecha|date:'d/m' }}). No cuenta como ingreso: rebaja ese gasto. Pulsa para verlo o deshacerlo."><svg class="icon"><use href="#i-users"/></svg> reembolso · {{ m.reembolsa.concepto|truncatechars:26 }}</button>
+            {% elif m.fuera_del_mes %}<span class="ext-badge-neutro" title="Lleva una etiqueta que va aparte: no cuenta en el mes">aparte</span>
             {% elif m.es_traspaso %}<button type="button" class="ext-badge-neutro ext-traspaso-boton" data-mov-id="{{ m.id }}"
                 title="Traspaso entre cuentas propias: no cuenta como ingreso ni como gasto. Lo dedujo la importación del texto del apunte; pulsa si no lo es.">traspaso ×</button>
             {% elif m.es_neutro %}<span class="ext-badge-neutro" title="Categoría neutra: no cuenta como gasto ni como ingreso">neutro</span>{% endif %}

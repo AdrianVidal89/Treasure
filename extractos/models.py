@@ -300,6 +300,11 @@ class Etiqueta(models.Model):
     hogar = models.ForeignKey('core.Hogar', on_delete=models.CASCADE, related_name='etiquetas')
     nombre = models.CharField(max_length=60)
     color = models.CharField(max_length=7, default='#2d6a4f')
+    # Una obra o un bautizo no son gasto del mes: metidos en él, el mes sale
+    # disparado y ya no dice si el día a día va bien. Lo que lleve una etiqueta
+    # «aparte» no cuenta en el mes y se mide contra su propio presupuesto.
+    aparte = models.BooleanField(default=False, db_default=False)
+    presupuesto = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -371,6 +376,14 @@ class MovimientoBancario(ImputableAActivo):
     # Traspaso entre cuentas propias: no es gasto ni ingreso real, así que se
     # excluye de los KPIs y de la conciliación.
     es_traspaso = models.BooleanField(default=False)
+    # La cuenta de la que es el apunte. No viene en el extracto: ver cuentas.py.
+    fondo = models.ForeignKey(
+        'finanzas.FondoFamiliar', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='movimientos_banco',
+    )
+    # Lleva (él o el cobro del que es parte) una etiqueta «aparte». Lo mantiene
+    # signals.py; está copiado aquí porque se pregunta por cada movimiento.
+    aparte = models.BooleanField(default=False, db_default=False, editable=False)
 
     categoria = models.ForeignKey(
         'finanzas.CategoriaGasto', on_delete=models.SET_NULL, null=True, blank=True,
@@ -704,9 +717,17 @@ class MovimientoBancario(ImputableAActivo):
         return max(-self.importe - self.reembolsado, Decimal('0'))
 
     @property
+    def fuera_del_mes(self):
+        """Va aparte, así que el mes no lo cuenta. Salvo que se esté mirando
+        justo su etiqueta: ahí lo que se quiere es su total."""
+        return self.aparte and not getattr(self, 'cuenta_lo_aparte', False)
+
+    @property
     def es_neutro(self):
         from finanzas.models import COMPUTO_NEUTRO
 
+        if self.fuera_del_mes:
+            return True
         # Una reposición de la reserva no es ingreso: es dinero tuyo cambiando
         # de sitio. Lo que hace es rebajar el pago que cubre.
         if self.es_cobertura:
@@ -722,6 +743,12 @@ class MovimientoBancario(ImputableAActivo):
         from finanzas.models import COMPUTO_RESTA
 
         return self.computo == COMPUTO_RESTA and not self.esta_dividido
+
+    @property
+    def pesa_en_el_mes(self):
+        """Es gasto y no va aparte. `cuenta_como_gasto` sigue diciendo que sí en
+        una obra: para la ficha de la casa, lo es."""
+        return self.cuenta_como_gasto and not self.fuera_del_mes
 
     @property
     def cuenta_como_ingreso(self):

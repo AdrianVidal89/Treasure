@@ -1,0 +1,86 @@
+{% load custom_filters %}{% load l10n %}
+{% comment %}
+Lo primero que se ve de un mes: cuánto queda para el día a día y en qué partida
+se va. Lo peor, arriba. Debajo, lo que no es del mes (una obra) y lo que falta
+por importar o apuntar, que es lo que haría mentir a todo lo demás.
+{% endcomment %}
+<div class="ext-vista cv" data-vista="como">
+<section class="cv-hero{% if cv.queda < 0 %} pasado{% endif %}">
+    <span class="cv-lbl">{% if cv.queda < 0 %}Os habéis pasado{% elif cv.en_curso %}Os quedan para el día a día{% else %}Sobraron del día a día{% endif %}</span>
+    <span class="cv-cifra">{{ cv.queda_abs|euro:0 }}</span>
+    <span class="cv-sub">
+        {% if cv.en_curso %}{% if cv.quedan_dias == 1 %}hoy es el último día del mes{% else %}hasta el {{ cv.fin|date:"j \d\e F" }}, {{ cv.quedan_dias }} días{% endif %}{% if cv.por_semana %} · <b>unos {{ cv.por_semana|euro:0 }} por semana</b>{% endif %}
+        {% else %}{{ panel.periodo_etiqueta }}{% endif %}
+    </span>
+    <div class="cv-barra" role="img" aria-label="Gastados {{ cv.gastado|euro:0 }} de {{ cv.limite|euro:0 }}">
+        <i style="width:{% if cv.gastado > cv.limite %}100{% else %}{% widthratio cv.gastado cv.limite 100 %}{% endif %}%;"></i>
+        {% if cv.en_curso %}<span class="cv-hoy" style="left:{{ cv.transcurrido|unlocalize }}%;" title="Hoy"></span>{% endif %}
+    </div>
+    <span class="cv-pie">{{ cv.gastado|euro:0 }} gastados de {{ cv.limite|euro:0 }}{% if cv.en_curso %} · la raya es hoy{% endif %}{% if cv.recibos.exceso >= 1 %} · los recibos se han pasado {{ cv.recibos.exceso|euro:0 }}, ya descontados{% endif %}</span>
+</section>
+
+{% if panel.kpi_sin_categorizar or cv.efectivo or cv.cuentas.huecos or cv.cuentas.sin_nombre or cv.cuentas.atrasadas %}
+<section class="cv-avisos" aria-label="Lo que falta">
+    <h3>Para que la cifra sea buena</h3>
+    {% if panel.kpi_sin_categorizar %}
+    <div class="cv-aviso"><span><b>{{ panel.kpi_sin_categorizar }}</b> movimiento{{ panel.kpi_sin_categorizar|pluralize:"s" }} sin categorizar</span>
+        <a class="btn btn-secondary btn-sm" href="?anio={{ panel.anio_sel }}&mes={{ panel.mes_sel }}&categoria=sin">Clasificar</a></div>
+    {% endif %}
+    {% if cv.efectivo %}
+    <div class="cv-aviso"><span>Se {% if cv.efectivo.falta == 1 %}ha{% else %}han{% endif %} ido <b>{{ cv.efectivo.falta|euro:0 }}</b> en efectivo sin apuntar{% if cv.efectivo.apuntado %} (apuntados, {{ cv.efectivo.apuntado|euro:0 }}){% endif %}</span>
+        <button type="button" class="btn btn-secondary btn-sm ext-abrir-manual">Apuntar</button></div>
+    {% endif %}
+    {% for h in cv.cuentas.huecos %}
+    <div class="cv-aviso"><span>En <b>{{ h.fondo.nombre }}</b> {% if h.importe < 0 %}falta un gasto{% else %}falta un ingreso{% endif %} de <b>{{ h.importe|absoluto|euro }}</b>: el saldo no encaja {% if h.desde == h.hasta %}el {{ h.desde|date:"j/n" }}{% else %}entre el {{ h.desde|date:"j/n" }} y el {{ h.hasta|date:"j/n" }}{% endif %}</span></div>
+    {% endfor %}
+    {% if cv.cuentas.atrasadas %}
+    <div class="cv-aviso"><span>Por importar: {% for c in cv.cuentas.atrasadas %}<b>{{ c.fondo.nombre }}</b> (llega al {{ c.hasta|date:"j/n" }}){% if not forloop.last %}, {% endif %}{% endfor %}</span>
+        <a class="btn btn-secondary btn-sm" href="{% url 'extractos:subir' %}">Importar</a></div>
+    {% endif %}
+    {% for t in cv.cuentas.sin_nombre %}
+    <form method="post" action="{% url 'extractos:nombrar_cuenta' t.id %}" class="cv-aviso">
+        {% csrf_token %}<input type="hidden" name="volver_a" value="{{ request.get_full_path }}">
+        <label for="cv-cuenta-{{ t.id|unlocalize }}">¿De qué cuenta es? Acaba con <b>{{ t.fin|euro }}</b> el {{ t.hasta|date:"j/n" }} ({{ t.num }} movimiento{{ t.num|pluralize:"s" }})</label>
+        <span class="cv-elige"><select name="fondo_id" id="cv-cuenta-{{ t.id|unlocalize }}" required><option value="">Elige la cuenta</option>{% for f in cv.elegibles %}<option value="{{ f.id|unlocalize }}">{{ f.nombre }}</option>{% endfor %}</select>
+        <button type="submit" class="btn btn-secondary btn-sm">Guardar</button></span>
+    </form>
+    {% endfor %}
+</section>
+{% endif %}
+
+<section aria-label="Por partida">
+    <h3>Por partida</h3>
+    <ul class="cv-lista">
+    {% for x in cv.filas %}
+    <li><button type="button" class="cv-fila {{ x.estado }}{% if x.dentro %} dentro{% endif %} {% if x.bloque %}ext-bloque-evo{% else %}ext-cat-abrir{% endif %}" {% if x.bloque %}data-bloque="{{ x.bloque }}"{% else %}data-categoria="{{ x.categoria|unlocalize }}"{% endif %} data-nombre="{{ x.nombre }}">
+        <span class="cv-nombre">{{ x.nombre }}</span>
+        <span class="cv-queda">{% if x.estado == 'mal' %}pasado {{ x.exceso|euro:0 }}{% elif x.estado == 'sin' %}sin límite{% else %}quedan {{ x.queda|euro:0 }}{% endif %}</span>
+        {% if x.limite %}<span class="cv-mini"><i style="width:{{ x.ancho|unlocalize }}%;"></i>{% if cv.en_curso %}<b style="left:{{ cv.transcurrido|unlocalize }}%;"></b>{% endif %}</span>{% endif %}
+        <span class="cv-de">{{ x.gastado|euro:0 }}{% if x.limite %} de {{ x.limite|euro:0 }}{% endif %}{% if x.estado == 'ojo' %} · va deprisa{% endif %}</span>
+    </button></li>
+    {% endfor %}
+    </ul>
+    <p class="cv-nota">Recibos fijos: {{ cv.recibos.gastado|euro:0 }} de {{ cv.recibos.limite|euro:0 }}. Van aparte de lo que os queda. Los límites se cambian en <a href="{% url 'finanzas:listar_gastos' %}">Gastos</a>.</p>
+</section>
+
+{% if cv.aparte %}
+<section aria-label="Aparte del mes">
+    <h3>Aparte del mes</h3>
+    <ul class="cv-lista">
+    {% for x in cv.aparte %}
+    <li><a class="cv-fila {{ x.estado }}" href="?etiqueta={{ x.etiqueta.id|unlocalize }}&anio=all&mes=all">
+        <span class="cv-nombre">{{ x.nombre }}</span>
+        <span class="cv-queda">{% if x.estado == 'mal' %}pasado {{ x.exceso|euro:0 }}{% elif x.limite %}quedan {{ x.queda|euro:0 }}{% else %}{{ x.gastado|euro:0 }}{% endif %}</span>
+        {% if x.limite %}<span class="cv-mini"><i style="width:{{ x.ancho|unlocalize }}%;"></i></span>{% endif %}
+        <span class="cv-de">{% if x.limite %}{{ x.gastado|euro:0 }} pagados de {{ x.limite|euro:0 }}{% endif %}{% if x.del_mes %}{% if x.limite %} · {% endif %}{{ x.del_mes|euro:0 }} este mes{% endif %}</span>
+    </a></li>
+    {% endfor %}
+    </ul>
+    <p class="cv-nota">No cuentan en el mes. Se marcan poniéndoles su etiqueta en Movimientos.</p>
+</section>
+{% endif %}
+
+{% if cv.cuentas.cuentas %}
+<p class="cv-nota">Importado hasta: {% for c in cv.cuentas.cuentas %}{{ c.fondo.nombre }}, {{ c.hasta|date:"j/n" }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
+</div>

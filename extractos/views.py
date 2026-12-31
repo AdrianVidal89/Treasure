@@ -14,12 +14,12 @@ from django.urls import reverse
 from django.utils.dateparse import parse_date
 
 from finanzas import costes_activo, presupuesto
-from finanzas.models import CategoriaGasto, CuentaBancaria, PartidaGasto
+from finanzas.models import CategoriaGasto, CuentaBancaria, FondoFamiliar, PartidaGasto
 from finanzas.parsing import leer_tabla, parse_decimal, parse_fecha
 from finanzas.models import COMPUTO_NEUTRO, ETIQUETAS_TIPO, ORDEN_TIPOS, TIPOS_GASTO
 from finanzas.views_gastos import CATEGORIA_TRASPASO, _crear_categorias_predefinidas
 
-from . import recordar_activo, reparto
+from . import como_vamos, cuentas, recordar_activo, reparto
 from .anuales import (
     MAX_HORIZONTE, analizar_anuales, crear_puntual, dar_por_pagado, grafico_varios_anios,
     guardar_calendario, leer_horizonte,
@@ -88,7 +88,7 @@ def listar(request):
     # los movimientos del hogar (todos los extractos juntos).
     todos = cargar(del_hogar.order_by('-fecha'))
 
-    panel = _panel_context(hogar, todos, request)
+    panel = _panel_context(hogar, todos, request, completo=True)
 
     extractos = list(extractos)
     return render(request, 'extractos/listar.html', {
@@ -413,6 +413,9 @@ def _importar_analizados(hogar, usuario, nombre_banco, cuenta, analizados):
         total_divididos += _aplicar_divisiones(hogar, extracto)
         _imputar_como_antes(hogar, extracto)
 
+    if total_creados:
+        cuentas.heredar(hogar)
+
     return {
         'total_creados': total_creados,
         'total_duplicados': total_duplicados,
@@ -722,7 +725,7 @@ def _pasa_filtro(m, f):
     # Un reembolso es neutro —no es ingreso— pero no es ruido como un traspaso:
     # es la mitad de la historia de un gasto compartido y tiene que seguir a la
     # vista aunque se oculten los neutros.
-    if m.es_neutro and not m.es_reembolso and not f['ver_traspasos']:
+    if m.es_neutro and not m.es_reembolso and not m.aparte and not f['ver_traspasos']:
         return False
     if not _pasa_periodo(m, f):
         return False
@@ -1301,7 +1304,14 @@ def _con_las_partes_debajo(movimientos):
     return ordenados
 
 
-def _panel_context(hogar, todos, request, filtros=None):
+def _contar_lo_aparte(todos, f):
+    """Filtrando por una etiqueta se quiere ver lo que suma, vaya aparte o no."""
+    if f['etiqueta']:
+        for m in todos:
+            m.cuenta_lo_aparte = True
+
+
+def _panel_context(hogar, todos, request, filtros=None, completo=False):
     """Construye el panel de análisis de movimientos (KPIs, donut, ingresos vs
     gastos, filtros año/mes/categoría y listado agrupado por mes) que comparten
     el detalle de un extracto y la vista global de todos los extractos.
@@ -1320,6 +1330,7 @@ def _panel_context(hogar, todos, request, filtros=None):
     bloque_sel, etiqueta_sel, activo_sel = f['bloque'], f['etiqueta'], f['activo']
     busqueda, ver_traspasos = f['busqueda'], f['ver_traspasos']
 
+    _contar_lo_aparte(todos, f)
     movimientos = _con_las_partes_debajo([m for m in todos if _pasa_filtro(m, f)])
 
     # --- KPIs sobre el conjunto filtrado ---
@@ -1339,7 +1350,7 @@ def _panel_context(hogar, todos, request, filtros=None):
     # cada parte, y sumar también el original metía el dinero dos veces en la
     # cifra de «esto es de gastos anuales» de la cabecera.
     pagos_provision = [
-        m for m in movimientos if m.es_pago_provision and m.cuenta_como_gasto
+        m for m in movimientos if m.es_pago_provision and m.pesa_en_el_mes
     ]
     if vista_de_mes and pagos_provision:
         # Salvo que hayas dicho de dónde salió el dinero. Si emparejaste 928 €
@@ -1387,7 +1398,8 @@ def _panel_context(hogar, todos, request, filtros=None):
     # Los reembolsos van aparte de los traspasos: también son neutros, pero no
     # son dinero tuyo cambiando de cuenta, así que no pueden «cuadrar» con nada
     # y mezclados solo harían que la cifra de los neutros dejara de decir cero.
-    traspasos = [m for m in contables if m.es_neutro and not m.es_reembolso]
+    traspasos = [m for m in contables if m.es_neutro and not m.es_reembolso and not m.aparte]
+    aparte = [m for m in contables if m.fuera_del_mes and m.cuenta_como_gasto]
     traspaso_neto = sum((m.importe for m in traspasos), Decimal('0'))
 
     # --- Gastos compartidos ---
@@ -1786,6 +1798,19 @@ def _panel_context(hogar, todos, request, filtros=None):
             limite_bloque=limite_bloque,
         )
 
+    # --- Cómo vamos: lo primero que se ve al abrir un mes ---
+    # Solo del mes entero y sin filtros: medir contra el presupuesto una parte
+    # del gasto diría siempre que vas sobrado.
+    como = None
+    if completo and vista_de_mes and anio_sel != 'all' and not (
+            cat_sel != 'all' or bloque_sel or etiqueta_sel or activo_sel or busqueda):
+        a, m_ = _entero_o_none(anio_sel), _entero_o_none(mes_sel)
+        if a and m_ and 1 <= m_ <= 12:
+            como = como_vamos.construir(
+                hogar, todos, a, m_, bloques, declaradas, limite_bloque, limite_categoria, techos_propios)
+            if como and not como['hay']:
+                como = None
+
     return {
         'grupos': grupos,
         'donut': donut,
@@ -1840,7 +1865,7 @@ def _panel_context(hogar, todos, request, filtros=None):
         # parte; la chapa del periodo cuenta los del periodo, que son los que
         # suma. Con el mismo número para las dos, septiembre decía «624
         # neutros» —los de todos los meses— al lado del importe de solo sus 40.
-        'num_traspasos': sum(1 for m in todos if m.es_neutro and not m.es_reembolso),
+        'num_traspasos': sum(1 for m in todos if m.es_neutro and not m.es_reembolso and not m.aparte),
         'num_traspasos_periodo': len(traspasos),
         'reembolsado': reembolsado_periodo,
         'compartido_total': compartido_total,
@@ -1853,6 +1878,9 @@ def _panel_context(hogar, todos, request, filtros=None):
         'num_bizums_sueltos': len(bizums_sueltos),
         'total_bizums_sueltos': sum((m.importe for m in bizums_sueltos), Decimal('0')),
         'kpi_traspaso_neto': traspaso_neto,
+        'num_aparte': len(aparte),
+        'total_aparte': sum((-m.importe_neto for m in aparte), Decimal('0')),
+        'como': como,
         'traspasos_cuadran': traspaso_neto == 0 and bool(traspasos),
         'bloques': bloques,
         'categorias_hogar': categorias_hogar,
@@ -3127,6 +3155,7 @@ def filas_del_mes(request):
     # El año y el mes de la fila mandan sobre los de la URL: se está pidiendo
     # ESE mes, no el que hubiera filtrado la pantalla.
     f = _leer_filtros(request, anio=str(anio), mes=str(mes))
+    _contar_lo_aparte(todos, f)
     movimientos = [m for m in todos if _pasa_filtro(m, f)]
 
     return render(request, 'extractos/_filas_mes.html', {
@@ -3164,6 +3193,7 @@ def movimientos_de_categoria(request):
     # dejarlo puesto vaciaría la lista justo cuando se entra desde otro bloque
     # (por ejemplo, después de mover la categoría de sitio).
     f = _leer_filtros(request, categoria=str(categoria.id) if categoria else 'sin', bloque='')
+    _contar_lo_aparte(todos, f)
     movimientos = sorted(
         (m for m in todos if _pasa_filtro(m, f)), key=lambda m: m.fecha, reverse=True,
     )
@@ -3189,7 +3219,7 @@ def movimientos_de_categoria(request):
             return -m.importe_neto
         return Decimal('0') if m.se_saca_del_mes else m.impacto_real
 
-    total = sum((peso_de(m) for m in movimientos if m.cuenta_como_gasto), Decimal('0'))
+    total = sum((peso_de(m) for m in movimientos if m.pesa_en_el_mes), Decimal('0'))
     es_anual = bool(categoria and categoria.tipo == 'anual')
     limite_mensual = (
         presupuesto.por_categoria(hogar).get(categoria.id, Decimal('0'))
@@ -3209,7 +3239,7 @@ def movimientos_de_categoria(request):
             categoria.nombre, {},
         ).get('importe', Decimal('0'))
         medido = anterior + sum(
-            (-m.importe_neto for m in movimientos if m.cuenta_como_gasto), Decimal('0'),
+            (-m.importe_neto for m in movimientos if m.pesa_en_el_mes), Decimal('0'),
         )
     else:
         limite_categoria = limite_mensual * meses_periodo
@@ -3227,7 +3257,7 @@ def movimientos_de_categoria(request):
 
     por_mes = defaultdict(lambda: Decimal('0'))
     for m in movimientos:
-        if m.cuenta_como_gasto:
+        if m.pesa_en_el_mes:
             por_mes[(m.fecha.year, m.fecha.month)] += peso_de(m)
     meses = [
         {'etiqueta': f"{MESES_ES[mes]} {anio}", 'importe': importe,
@@ -3351,7 +3381,7 @@ def _evolucion_de_categoria(request, hogar, todos, categoria):
             por_mes[clave_mes].append(m)
 
     def total_de(movs):
-        return sum((peso_de(m) for m in movs if m.cuenta_como_gasto), Decimal('0'))
+        return sum((peso_de(m) for m in movs if m.pesa_en_el_mes), Decimal('0'))
 
     totales = {c: total_de(por_mes.get(c, ())) for c in ventana}
     medibles = [totales[c] for c in ventana if c in con_datos]
@@ -3470,7 +3500,7 @@ def evolucion_de_bloque(request):
     info_cat = {}
     for m in todos:
         clave_mes = (m.fecha.year, m.fecha.month)
-        if clave_mes not in en_ventana or not m.cuenta_como_gasto or not _pasa_filtro(m, f):
+        if clave_mes not in en_ventana or not m.pesa_en_el_mes or not _pasa_filtro(m, f):
             continue
         cat_id = m.categoria_id
         por_mes[clave_mes][cat_id] += peso_de(m)
@@ -3620,7 +3650,7 @@ def _comparativa_de_categoria(todos, f, categoria):
 
     por_mes = defaultdict(list)
     for m in todos:
-        if not m.cuenta_como_gasto or m.categoria_id != cat_id:
+        if not m.pesa_en_el_mes or m.categoria_id != cat_id:
             continue
         if etiqueta_id and etiqueta_id not in {e.id for e in m.etiquetas.all()}:
             continue
@@ -4069,6 +4099,37 @@ def imputar_comercio(request):
     })
 
 
+def _leer_aparte(request, etiqueta):
+    """Si la etiqueta va aparte del mes y con qué presupuesto. False si no vale."""
+    crudo = (request.POST.get('presupuesto') or '').strip().replace(',', '.')
+    etiqueta.aparte = request.POST.get('aparte') == '1'
+    try:
+        etiqueta.presupuesto = Decimal(crudo) if crudo and etiqueta.aparte else None
+        if etiqueta.presupuesto is not None and not 0 < etiqueta.presupuesto < 10 ** 9:
+            raise InvalidOperation
+    except InvalidOperation:
+        messages.error(request, "El presupuesto no es válido.")
+        return False
+    return True
+
+
+@login_required
+def nombrar_cuenta(request, pk):
+    """De qué cuenta es un tramo de apuntes. Se pregunta una vez."""
+    profile, hogar = _get_hogar(request)
+    volver = request.POST.get('volver_a') or ''
+    if not volver.startswith('/') or volver.startswith('//'):
+        volver = reverse('extractos:listar')
+    if hogar and request.method == 'POST':
+        mov = get_object_or_404(MovimientoBancario, pk=pk, hogar=hogar)
+        fondo = get_object_or_404(
+            FondoFamiliar, pk=_entero_o_none(request.POST.get('fondo_id')) or 0, hogar=hogar, activo=True)
+        num = cuentas.nombrar(hogar, mov, fondo)
+        messages.success(request, f"{num} movimiento(s) son de «{fondo.nombre}». Lo siguiente que importes de "
+                                  "esa cuenta se reconocerá solo.")
+    return redirect(volver)
+
+
 @login_required
 def etiquetas(request):
     """Gestión de etiquetas: renombrar, recolorear y borrar.
@@ -4088,10 +4149,13 @@ def etiquetas(request):
             elif Etiqueta.objects.filter(hogar=hogar, nombre__iexact=nombre).exists():
                 messages.warning(request, f"Ya existe la etiqueta «{nombre}».")
             else:
-                Etiqueta.objects.create(
+                etiqueta = Etiqueta(
                     hogar=hogar, nombre=nombre,
                     color=request.POST.get('color') or Etiqueta.color_sugerido(hogar),
                 )
+                if not _leer_aparte(request, etiqueta):
+                    return redirect('extractos:etiquetas')
+                etiqueta.save()
                 messages.success(request, f"Etiqueta «{nombre}» creada.")
             return redirect('extractos:etiquetas')
 
@@ -4112,8 +4176,9 @@ def etiquetas(request):
             else:
                 etiqueta.nombre = nombre
                 etiqueta.color = request.POST.get('color') or etiqueta.color
-                etiqueta.save(update_fields=['nombre', 'color'])
-                messages.success(request, "Etiqueta actualizada.")
+                if _leer_aparte(request, etiqueta):
+                    etiqueta.save(update_fields=['nombre', 'color', 'aparte', 'presupuesto'])
+                    messages.success(request, "Etiqueta actualizada.")
         return redirect('extractos:etiquetas')
 
     filas = []
@@ -4129,6 +4194,8 @@ def etiquetas(request):
             'etiqueta': etiqueta,
             'num': len(movimientos),
             'gasto': gasto,
+            'queda': etiqueta.presupuesto - gasto if etiqueta.presupuesto else None,
+            'pct': min(max(float(gasto / etiqueta.presupuesto * 100), 0), 100) if etiqueta.presupuesto else 0,
             'desde': min((m.fecha for m in movimientos), default=None),
             'hasta': max((m.fecha for m in movimientos), default=None),
         })

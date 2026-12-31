@@ -32,6 +32,7 @@ urlpatterns = [
     path('movimiento/dividir/aprender/', views.aprender_division, name='aprender_division'),
     path('movimientos/lote/', views.accion_lote, name='accion_lote'),
     path('etiquetas/', views.etiquetas, name='etiquetas'),
+    path('movimiento/<int:pk>/cuenta/', views.nombrar_cuenta, name='nombrar_cuenta'),
     path('anuales/', views.anuales, name='anuales'),
     path('reserva/', views.reserva, name='reserva'),
     path('anuales/puntual/', views.anuales_puntual, name='anuales_puntual'),
