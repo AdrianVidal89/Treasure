@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load custom_filters %}
+{% load l10n %}
 {% load extractos_nav %}
 
 {% block title %}Etiquetas · Treasure{% endblock %}
@@ -24,6 +25,8 @@
         <input type="hidden" name="accion" value="crear">
         <input type="text" name="nombre" placeholder="Nombre de la etiqueta (Vacaciones Lisboa…)" maxlength="60" required>
         <input type="color" name="color" value="{{ color_sugerido }}" title="Color">
+        <label class="et-aparte"><input type="checkbox" name="aparte" value="1"> Va aparte del mes</label>
+        <input type="number" name="presupuesto" class="et-presu" step="0.01" min="0" inputmode="decimal" placeholder="Presupuesto (€)" aria-label="Presupuesto en euros">
         <button type="submit" class="btn btn-primary">Crear etiqueta</button>
     </form>
 
@@ -39,10 +42,16 @@
                 {{ f.num }} movimiento{{ f.num|pluralize:"s" }}
                 {% if f.desde %}· {{ f.desde|date:"d/m/Y" }} – {{ f.hasta|date:"d/m/Y" }}{% endif %}
             </div>
+            {% if f.etiqueta.aparte %}
+            <div class="et-meta">Va aparte: no cuenta en el mes{% if f.etiqueta.presupuesto %} ·
+                {% if f.queda >= 0 %}quedan {{ f.queda|euro:0 }}{% else %}<b class="text-negative">pasado {{ f.queda|absoluto|euro:0 }}</b>{% endif %} de {{ f.etiqueta.presupuesto|euro:0 }}{% endif %}</div>
+            {% if f.etiqueta.presupuesto %}<div class="et-barra"><i style="width:{{ f.pct|unlocalize }}%;"></i></div>{% endif %}
+            {% endif %}
             <div class="et-acciones">
                 <a href="{% url 'extractos:listar' %}?etiqueta={{ f.etiqueta.id }}" class="et-link">Ver movimientos</a>
                 <button type="button" class="et-link" data-editar="{{ f.etiqueta.id }}"
-                        data-nombre="{{ f.etiqueta.nombre }}" data-color="{{ f.etiqueta.color }}">Editar</button>
+                        data-nombre="{{ f.etiqueta.nombre }}" data-color="{{ f.etiqueta.color }}"
+                        data-aparte="{{ f.etiqueta.aparte|yesno:'1,' }}" data-presupuesto="{{ f.etiqueta.presupuesto|default_if_none:''|unlocalize }}">Editar</button>
                 <form method="post" style="display:inline;"
                       onsubmit="return confirm('¿Eliminar la etiqueta «{{ f.etiqueta.nombre|escapejs }}»? Los movimientos no se tocan.');">
                     {% csrf_token %}
@@ -81,6 +90,14 @@
                 <label>Color</label>
                 <input type="color" name="color" id="et-color">
             </div>
+            <div class="form-group">
+                <label class="et-aparte"><input type="checkbox" name="aparte" id="et-aparte" value="1"> Va aparte del mes</label>
+                <p class="et-meta">Para una obra o un pago único: no cuenta en el gasto del mes y se mide contra su presupuesto.</p>
+            </div>
+            <div class="form-group">
+                <label for="et-presupuesto">Presupuesto (€, opcional)</label>
+                <input type="number" name="presupuesto" id="et-presupuesto" step="0.01" min="0" inputmode="decimal">
+            </div>
             <div class="modal-btns">
                 <button type="submit" class="btn btn-primary">Guardar</button>
                 <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-etiqueta').style.display='none'">Cancelar</button>
@@ -98,6 +115,12 @@
 }
 .et-crear input[type="color"] { width:42px; height:38px; border:1px solid var(--border); border-radius:8px; background:var(--app-bg); padding:3px; cursor:pointer; }
 
+.et-aparte { display:inline-flex; align-items:center; gap:8px; font-size:0.84rem; cursor:pointer; min-height:38px; }
+.et-aparte input { width:18px; height:18px; accent-color:var(--primary-color); }
+.et-presu { width:150px; background:var(--app-bg); color:var(--text-color); border:1px solid var(--border); border-radius:8px; padding:9px 12px; font-size:0.86rem; }
+.et-barra { height:7px; border-radius:4px; background:var(--app-bg); overflow:hidden; margin-top:8px; }
+.et-barra i { display:block; height:100%; background:var(--tc); }
+@media (max-width:760px) { .et-crear input { font-size:16px !important; } }
 .et-lista { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; }
 .et-tarjeta { background:var(--surface); border:1px solid var(--border); border-left:4px solid var(--tc); border-radius:12px; padding:14px 16px; }
 .et-cabecera { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
@@ -129,6 +152,8 @@ document.querySelectorAll('[data-editar]').forEach(function (btn) {
         document.getElementById('et-id').value = btn.dataset.editar;
         document.getElementById('et-nombre').value = btn.dataset.nombre;
         document.getElementById('et-color').value = btn.dataset.color;
+        document.getElementById('et-aparte').checked = btn.dataset.aparte === '1';
+        document.getElementById('et-presupuesto').value = btn.dataset.presupuesto;
         document.getElementById('modal-etiqueta').style.display = 'flex';
     });
 });

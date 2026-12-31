@@ -110,6 +110,7 @@ def crear_partes(movimiento, partes):
             categoria=p.get('categoria'),
             estado_categorizacion='manual' if p.get('categoria') else 'sin_categorizar',
             es_traspaso=movimiento.es_traspaso,
+            aparte=movimiento.aparte,
         )
         # Sin activo propio se hereda el del cobro: el padre deja de contar al
         # dividirse, así que no heredarlo borraba el gasto de la ficha del coche

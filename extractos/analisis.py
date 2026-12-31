@@ -88,7 +88,7 @@ def analizar_mes(movimientos, anio, mes, bloque=None, categoria_id=None,
     referencia = set(_meses_previos(objetivo, meses_referencia))
 
     def en_ambito(m):
-        if not m.cuenta_como_gasto:
+        if not m.pesa_en_el_mes:
             return False
         if bloque and (m.categoria.tipo if m.categoria else 'sin') != bloque:
             return False

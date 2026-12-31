@@ -132,12 +132,12 @@ def _lado_extractos(hogar, anio, mes, request):
 
     por_categoria = defaultdict(lambda: {'importe': CERO, 'num': 0, 'ejemplos': []})
     for m in neutros:
-        clave = m.categoria.nombre if m.categoria else 'Traspaso (sin categoría)'
+        clave = 'Gastos aparte' if m.aparte else m.categoria.nombre if m.categoria else 'Traspaso (sin categoría)'
         fila = por_categoria[clave]
         fila['importe'] += m.importe
         fila['num'] += 1
     for m in sorted(neutros, key=lambda m: -abs(m.importe)):
-        clave = m.categoria.nombre if m.categoria else 'Traspaso (sin categoría)'
+        clave = 'Gastos aparte' if m.aparte else m.categoria.nombre if m.categoria else 'Traspaso (sin categoría)'
         if len(por_categoria[clave]['ejemplos']) < 4:
             por_categoria[clave]['ejemplos'].append(m)
     neutros_categorias = sorted(

@@ -136,7 +136,7 @@
     var caja = document.getElementById('ext-modal-manual');
     if (!caja) return;
     document.addEventListener('click', function (e) {
-        if (e.target.closest('#ext-abrir-manual, #ext-abrir-manual-vacio')) {
+        if (e.target.closest('#ext-abrir-manual, #ext-abrir-manual-vacio, .ext-abrir-manual')) {
             caja.hidden = false;
             var primero = caja.querySelector('input[name=concepto]');
             if (primero) primero.focus();

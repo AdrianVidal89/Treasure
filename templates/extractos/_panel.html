@@ -93,179 +93,7 @@ a saltar de una a otra.
     {% endif %}
 </form>
 
-<!-- ══════════ RESUMEN DEL PERIODO ══════════ -->
-<section class="ext-hero">
-    <div class="ext-hero-balance">
-        <span class="ext-hero-label">Balance · {{ panel.periodo_etiqueta }}</span>
-        <span class="ext-hero-cifra {% if panel.kpi_neto < 0 %}text-negative{% else %}text-positive{% endif %}">
-            {% if panel.kpi_neto > 0 %}+{% endif %}{{ panel.kpi_neto|euro }}
-        </span>
-        {% comment %}
-        La resta, escrita. Sin ella la pantalla enseñaba un -1.390,89 € encima
-        de un -1.409,13 € sin decir en ninguna parte que el primero es el
-        segundo más los ingresos, y parecían dos cifras que no cuadran.
-        {% endcomment %}
-        <span class="ext-hero-sub">
-            {{ panel.kpi_ingresos|euro }} de ingresos − {{ panel.kpi_gasto_abs|euro }} de gastos
-        </span>
-        {% if panel.reembolsado %}
-        <span class="ext-hero-sub c-compartido">gastos ya sin los {{ panel.reembolsado|euro }} que te devolvieron</span>
-        {% endif %}
-        {% if panel.diferencia_meses %}
-        <span class="ext-hero-sub" title="Cada mes descuenta lo que puso la reserva y saca los pagos anuales sin emparejar, para compararse con su presupuesto. En el periodo entero esos pagos cuentan enteros: el ahorro de la reserva entró antes como traspaso, que no suma.">
-            mes a mes suman {{ panel.diferencia_meses|euro }} más: lo que puso la reserva y los anuales sacados de su mes, que aquí cuentan enteros
-        </span>
-        {% endif %}
-        <span class="ext-hero-sub">{{ panel.kpi_num }} movimiento{{ panel.kpi_num|pluralize:"s" }}</span>
-    </div>
-
-    <div class="ext-hero-flujo">
-        <div class="ext-flujo-fila">
-            <span class="ext-flujo-lbl">Ingresos</span>
-            <span class="ext-flujo-val text-positive">{{ panel.kpi_ingresos|euro }}</span>
-            <div class="ext-flujo-track"><div class="ext-flujo-fill ing" id="barra-ingresos"></div></div>
-        </div>
-        <div class="ext-flujo-fila">
-            <span class="ext-flujo-lbl">Gastos</span>
-            <span class="ext-flujo-val text-negative">{{ panel.kpi_gastos|euro }}</span>
-            <div class="ext-flujo-track"><div class="ext-flujo-fill gas" id="barra-gastos"></div></div>
-        </div>
-    </div>
-
-    {% if panel.media.mostrar %}
-    {% comment %}«¿Cuánto me cuesta la gasolina al mes?» no lo responde el total del
-       filtro, sino el total dividido entre los meses que abarca. Es la cifra
-       que hace comparables un año entero y un trimestre, y se mueve con los
-       filtros: Gasolina + 2026 da la media mensual de 2026; sin año, la de
-       siempre.{% endcomment %}
-    <div class="ext-hero-media">
-        <span class="ext-hero-label">Media al mes · {{ panel.media.ambito }}</span>
-        <span class="ext-media-cifra text-negative">{{ panel.media.gasto|euro }}</span>
-        <span class="ext-hero-sub">
-            sobre {{ panel.media.meses }} mes{{ panel.media.meses|pluralize:"es" }} con extracto
-            {% if panel.media.limite %}· presupuestado {{ panel.media.limite|euro:0 }}/mes{% endif %}
-        </span>
-        {% if panel.media.ingreso %}
-        <span class="ext-hero-sub">ingresos {{ panel.media.ingreso|euro }}/mes</span>
-        {% endif %}
-    </div>
-    {% endif %}
-</section>
-
-{% if panel.presupuesto.hay %}
-<!-- ══════════ CUÁNTO QUEDA DEL PRESUPUESTO ══════════ -->
-{% comment %}
-Saber que se han ido 3.851 € no dice si el mes va bien; la pregunta es cuánto
-queda hasta el tope que uno mismo se puso, y esa resta no estaba escrita en
-ninguna parte. La marca de la barra es lo que va de mes: un 60 % gastado el día
-5 y un 60 % el día 28 no son la misma noticia.
-{% endcomment %}
-<section class="ext-presu {% if panel.presupuesto.pasado %}pasado{% endif %}">
-    <div class="ext-presu-cabeza">
-        <span class="ext-hero-label">Presupuesto · {{ panel.periodo_etiqueta }}</span>
-        <span class="ext-presu-cifra {% if panel.presupuesto.pasado %}text-negative{% else %}text-positive{% endif %}">
-            {% if panel.presupuesto.pasado %}
-            te has pasado {{ panel.presupuesto.exceso|euro:0 }}
-            {% else %}
-            te quedan {{ panel.presupuesto.restante|euro:0 }}
-            {% endif %}
-        </span>
-    </div>
-
-    <div class="ext-presu-barra-wrap">
-        <div class="ext-presu-barra" title="{{ panel.presupuesto.gastado|euro:0 }} de {{ panel.presupuesto.limite|euro:0 }}">
-            <i style="width:{{ panel.presupuesto.pct_real|unlocalize }}%;"></i>
-            {% if panel.presupuesto.pct_prorrateado %}
-            <i class="prorrateado" title="{{ panel.presupuesto.prorrateado|euro:0 }} de gastos anuales que ya has pagado"
-               style="width:{{ panel.presupuesto.pct_prorrateado|unlocalize }}%;"></i>
-            {% endif %}
-            {% if panel.presupuesto.pct_transcurrido is not None %}
-            <span class="ext-presu-hoy" style="left:{{ panel.presupuesto.pct_transcurrido|unlocalize }}%;"
-                  title="lo que va de {{ panel.periodo_etiqueta|lower }}"></span>
-            {% endif %}
-        </div>
-        <span class="ext-presu-pie">
-            {{ panel.presupuesto.gastado|euro:0 }} de {{ panel.presupuesto.limite|euro:0 }}
-            {% if panel.presupuesto.meses > 1 %}· {{ panel.presupuesto.meses }} meses a la vista{% endif %}
-            {% if panel.presupuesto.prorrateado %}
-            · incluye {{ panel.presupuesto.prorrateado|euro:0 }} prorrateados de gastos anuales ya pagados
-            {% endif %}
-        </span>
-    </div>
-
-    {% with r=panel.presupuesto.ritmo %}{% if r %}
-    {% comment %}
-    El ritmo del mes. La barra dice cuánto llevas; esto dice si a ESTAS
-    alturas es mucho o poco. Lo esperado sigue el reparto de los meses de antes
-    (el alquiler sale el día 1, el súper se reparte) pero termina siempre en el
-    tope: es el presupuesto puesto en el calendario, no la media de lo gastado.
-    {% endcomment %}
-    <div class="ext-ritmo {% if r.por_encima %}encima{% endif %}">
-        {% if r.en_curso %}
-        <p class="ext-ritmo-frase">
-            Día {{ r.hoy }} de {{ r.dias }}: llevas <b>{{ r.llevado_hoy|euro:0 }}</b>
-            y a estas alturas tocaba <b>{{ r.esperado_hoy|euro:0 }}</b> ·
-            {% if r.desvio_abs < 1 %}
-            <span class="ext-ritmo-tag">justo en el ritmo</span>
-            {% elif r.por_encima %}
-            <span class="ext-ritmo-tag mal">▲ vas {{ r.desvio_abs|euro:0 }} por encima</span>
-            {% else %}
-            <span class="ext-ritmo-tag bien">▼ vas {{ r.desvio_abs|euro:0 }} por debajo</span>
-            {% endif %}
-            {% if r.proyeccion_fin is not None %}
-            <br>Si el resto del mes va como de costumbre acabarías en
-            <b>{{ r.proyeccion_fin|euro:0 }}</b>,
-            {% if r.proyeccion_pasa %}<span class="text-negative">{{ r.proyeccion_margen|euro:0 }} por encima del presupuesto</span>{% else %}<span class="text-positive">{{ r.proyeccion_margen|euro:0 }} por debajo del presupuesto</span>{% endif %}.
-            {% endif %}
-        </p>
-        {% endif %}
-        <div class="ext-ritmo-graf" id="ext-ritmo-graf">
-            <svg id="ext-ritmo" role="img" aria-label="Gasto acumulado del mes frente a lo esperado según el presupuesto"></svg>
-            <div class="ext-ritmo-tip" id="ext-ritmo-tip" hidden></div>
-        </div>
-        <div class="ext-ritmo-leyenda">
-            <span><i class="real"></i> lo que llevas</span>
-            <span><i class="esperado"></i> lo esperado para acabar en el presupuesto</span>
-            {% if r.proyeccion %}<span><i class="proy"></i> si sigue como de costumbre</span>{% endif %}
-            <span><i class="tope"></i> presupuesto</span>
-            <span class="ext-ritmo-nota">
-                {% if r.meses_historial %}
-                lo esperado reparte el presupuesto como se repartió el gasto en tus últimos {{ r.meses_historial }} mes{{ r.meses_historial|pluralize:"es" }}
-                {% else %}
-                sin meses anteriores con los que comparar, lo esperado es lineal
-                {% endif %}
-            </span>
-        </div>
-    </div>
-    {{ r|json_script:"ext-ritmo-data" }}
-    {% endif %}{% endwith %}
-</section>
-{% endif %}
-
-<!-- Todo lo secundario, en una sola tira discreta. -->
-<div class="ext-chips">
-    {% if panel.kpi_sin_categorizar %}
-    <a href="?anio={{ panel.anio_sel }}&mes={{ panel.mes_sel }}&categoria=sin" class="ext-chip alerta">
-        <svg class="icon"><use href="#i-alert"/></svg>
-        {{ panel.kpi_sin_categorizar }} sin categorizar · clasificar
-    </a>
-    {% else %}
-    <span class="ext-chip ok"><svg class="icon"><use href="#i-check"/></svg> Todo categorizado</span>
-    {% endif %}
-    {% if panel.num_traspasos_periodo %}
-    <span class="ext-chip" title="Traspasos entre tus propias cuentas y categorías marcadas como neutras. No entran en ingresos ni en gastos.">
-        {{ panel.num_traspasos_periodo }} neutro{{ panel.num_traspasos_periodo|pluralize:"s" }} ·
-        {{ panel.kpi_traspaso_neto|euro }}
-        {% if panel.traspasos_cuadran %}<em>cuadran</em>{% endif %}
-    </span>
-    {% endif %}
-    {% if panel.cubierto_reserva %}
-    <span class="ext-chip" title="Dinero que tenías apartado y has metido para pagar gastos de este mes. Los pagos que cubre solo pesan aquí por la diferencia.">
-        <svg class="icon"><use href="#i-check"/></svg>
-        {{ panel.cubierto_reserva|euro }} puestos por la reserva
-    </span>
-    {% endif %}
-</div>
+{% if not panel.como %}{% include "extractos/_resumen.html" %}{% endif %}
 
 {% comment %}
 Dos vistas en la misma página: los movimientos (lo que se toca cada día) y el
@@ -274,11 +102,15 @@ Antes iba todo seguido y había que bajar siete bloques para llegar al primer
 movimiento. Se cambia sin recargar y se recuerda la última elegida.
 {% endcomment %}
 <nav class="ext-vistas" role="tablist" aria-label="Qué ver">
-    <button type="button" role="tab" class="ext-vista-btn" data-vista="movimientos" aria-selected="true">Movimientos <span class="ext-vista-num">{{ panel.kpi_num }}</span></button>
+    {% if panel.como %}<button type="button" role="tab" class="ext-vista-btn" data-vista="como" aria-selected="true">Cómo vamos</button>{% endif %}
+    <button type="button" role="tab" class="ext-vista-btn" data-vista="movimientos" aria-selected="{% if panel.como %}false{% else %}true{% endif %}">Movimientos <span class="ext-vista-num">{{ panel.kpi_num }}</span></button>
     <button type="button" role="tab" class="ext-vista-btn" data-vista="analisis" aria-selected="false">Análisis</button>
 </nav>
 
+{% if panel.como %}{% include "extractos/_como_vamos.html" with cv=panel.como %}{% endif %}
+
 <div class="ext-vista" data-vista="analisis" hidden>
+{% if panel.como %}{% include "extractos/_resumen.html" %}{% endif %}
 {% if panel.num_compartidos %}
 {% comment %}
 Los gastos compartidos del periodo, a la vista: cuánto adelantaste por otros,
@@ -760,7 +592,37 @@ textura y etiqueta, nunca por esconder unas.
 
 </div><!-- /análisis -->
 
-<div class="ext-vista" data-vista="movimientos">
+<div class="ext-vista" data-vista="movimientos"{% if panel.como %} hidden{% endif %}>
+<!-- Todo lo secundario, en una sola tira discreta. -->
+<div class="ext-chips">
+    {% if panel.kpi_sin_categorizar %}
+    <a href="?anio={{ panel.anio_sel }}&mes={{ panel.mes_sel }}&categoria=sin" class="ext-chip alerta">
+        <svg class="icon"><use href="#i-alert"/></svg>
+        {{ panel.kpi_sin_categorizar }} sin categorizar · clasificar
+    </a>
+    {% else %}
+    <span class="ext-chip ok"><svg class="icon"><use href="#i-check"/></svg> Todo categorizado</span>
+    {% endif %}
+    {% if panel.num_traspasos_periodo %}
+    <span class="ext-chip" title="Traspasos entre tus propias cuentas y categorías marcadas como neutras. No entran en ingresos ni en gastos.">
+        {{ panel.num_traspasos_periodo }} neutro{{ panel.num_traspasos_periodo|pluralize:"s" }} ·
+        {{ panel.kpi_traspaso_neto|euro }}
+        {% if panel.traspasos_cuadran %}<em>cuadran</em>{% endif %}
+    </span>
+    {% endif %}
+    {% if panel.num_aparte %}
+    <a href="{% url 'extractos:etiquetas' %}" class="ext-chip" title="Gastos con una etiqueta que va aparte (una obra, un bautizo). No cuentan en el mes.">
+        {{ panel.num_aparte }} aparte · {{ panel.total_aparte|euro }}
+    </a>
+    {% endif %}
+    {% if panel.cubierto_reserva %}
+    <span class="ext-chip" title="Dinero que tenías apartado y has metido para pagar gastos de este mes. Los pagos que cubre solo pesan aquí por la diferencia.">
+        <svg class="icon"><use href="#i-check"/></svg>
+        {{ panel.cubierto_reserva|euro }} puestos por la reserva
+    </span>
+    {% endif %}
+</div>
+
 <!-- ══════════ MOVIMIENTOS ══════════ -->
 <div class="ext-mov-head">
     <h2 class="ext-mov-title">Movimientos</h2>
