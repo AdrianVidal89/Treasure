@@ -201,6 +201,10 @@ class CuentasTests(Base):
         self.assertEqual(nuevo.fondo_id, self.a.pk)
         self.assertFalse(self.panel()['como']['cuentas']['atrasadas'])
 
+    def test_solo_avisa_de_lo_del_mes_que_se_mira(self):
+        self.mov(-10, fecha=date(2026, 2, 10), saldo=90)
+        self.assertEqual(self.panel()['como']['cuentas']['sin_nombre'], [])
+
     def test_el_mismo_apunte_dos_veces_no_es_un_hueco(self):
         x = self.cadena(500, (1, -20), (2, -30))
         self.mov(-30, dia=2, saldo=450, concepto='en otro idioma')
