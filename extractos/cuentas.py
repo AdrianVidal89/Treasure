@@ -122,12 +122,14 @@ def nombrar(hogar, mov, fondo):
 def estado(todos, fondos, hasta):
     """Las cuentas a fecha `hasta`: último día importado, huecos y sin nombre."""
     desde = hasta - timedelta(days=VENTANA)
+    # Lo anterior sirve para enlazar; avisar, solo de lo que toca a este mes.
+    del_mes = hasta.replace(day=1)
     nombres = {f.pk: f for f in fondos}
     por_fondo, sin_nombre = defaultdict(list), []
     for t in tramos([m for m in todos if desde <= m.fecha <= hasta]):
         if t['fondo_id'] in nombres:
             por_fondo[t['fondo_id']].append(t)
-        elif sum((abs(m.importe) for m in t['movimientos']), CERO) >= UMBRAL:
+        elif t['hasta'] >= del_mes and sum((abs(m.importe) for m in t['movimientos']), CERO) >= UMBRAL:
             sin_nombre.append({**t, 'id': t['movimientos'][-1].pk, 'num': len(t['movimientos'])})
 
     cuentas, huecos = [], []
@@ -139,7 +141,7 @@ def estado(todos, fondos, hasta):
         })
         for a, b in zip(lista, lista[1:]):
             salto = b['inicio'] - a['fin']
-            if b['desde'] >= a['hasta'] and abs(salto) >= UMBRAL:
+            if b['desde'] >= del_mes and b['desde'] >= a['hasta'] and abs(salto) >= UMBRAL:
                 huecos.append({'fondo': nombres[pk], 'importe': salto, 'desde': a['hasta'], 'hasta': b['desde']})
     return {
         'cuentas': sorted(cuentas, key=lambda c: c['hasta']),
