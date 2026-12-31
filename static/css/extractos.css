@@ -149,7 +149,7 @@ a.ext-chip:hover { border-color:var(--primary-color); color:var(--primary-color)
 
 /* ── En qué se va ───────────────────────────────────────────────────── */
 .ext-gasto { padding:22px 24px; margin-bottom:26px; }
-.ext-gasto-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.ext-gasto-head { flex-wrap:wrap; display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .ext-gasto-head h3 { margin:0; font-size:1rem; }
 .ext-gasto-total { font-size:1.15rem; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ext-gasto-grid { display:grid; grid-template-columns:170px 1fr; gap:26px; align-items:start; }

@@ -225,4 +225,12 @@ class CuentasTests(Base):
         self.mov(-200, self.super_, manual=True)
         neutra = CategoriaGasto.objects.create(hogar=self.hogar, nombre='T', tipo='traspaso', computo='neutro')
         self.mov(-300, neutra, concepto='REINTEGRO CAJERO')
-        self.assertEqual(self.panel()['como']['efectivo'], {'ido': D('1500'), 'apuntado': D('200'), 'falta': D('1300')})
+        cv = self.panel()['como']
+        self.assertEqual(cv['efectivo'], {'ido': D('1500'), 'apuntado': D('200'), 'falta': D('1300')})
+        p = self.panel()
+        self.assertEqual((p['kpi_gasto_abs'], p['presupuesto']['gastado'], p['presupuesto']['ritmo']['llevado_hoy']),
+                         (D('1500'), D('1500'), 1500.0))
+        self.assertEqual(self.panel(categoria=self.super_.id)['kpi_gasto_abs'], D('200'))
+        # Cuenta en lo gastado: 200 apuntados y 1.300 sin apuntar, de 600.
+        self.assertEqual((cv['gastado'], cv['queda']), (D('1500'), D('-900')))
+        self.assertEqual(self.fila('Efectivo sin apuntar')['gastado'], D('1300'))
