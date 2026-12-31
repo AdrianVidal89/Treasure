@@ -1369,9 +1369,32 @@ MODO_APORTACION_CHOICES = [
     ('fijo', 'Importe fijo por persona'),
 ]
 
+# Lo que ES un fondo. Si un dinero es ahorro no lo dice el fondo, sino el envío
+# que lo lleva hasta él (`para_ahorro` en ReglaReparto y SubsobreFondo).
+PRODUCTO_CHOICES = [
+    ('Cuentas', [
+        ('cuenta', 'Cuenta corriente'),
+        ('remunerada', 'Cuenta remunerada'),
+        ('deposito', 'Depósito a plazo'),
+        ('efectivo', 'Efectivo'),
+    ]),
+    ('Inversión', [
+        ('cartera_gestionada', 'Cartera gestionada'),
+        ('gestion_activa', 'Fondo de gestión activa'),
+        ('indexado', 'Fondo indexado'),
+        ('etf', 'ETF'),
+        ('acciones', 'Acciones'),
+        ('cuenta_activos', 'Cuenta de activos'),
+        ('otra_inversion', 'Otra inversión'),
+    ]),
+]
+PRODUCTOS_INVERSION = {p for p, _ in PRODUCTO_CHOICES[1][1]}
+# De un depósito o de una inversión no salen recibos.
+PRODUCTOS_DE_PAGO = {'cuenta', 'remunerada', 'efectivo'}
+
+# Lo que se deduce del producto: dinero disponible o dinero invertido.
 TIPO_FONDO_CHOICES = [
-    ('comun', 'Fondo común del hogar'),
-    ('ahorro', 'Ahorro'),
+    ('comun', 'Cuenta'),
     ('inversion', 'Inversión'),
 ]
 
@@ -1381,7 +1404,20 @@ class FondoFamiliar(models.Model):
     nombre = models.CharField(max_length=100,
         help_text="Ej: Fondo comun, Ahorro piso, Inversion, Emergencia...")
     tipo_fondo = models.CharField(max_length=20, choices=TIPO_FONDO_CHOICES, default='comun',
-        help_text="Categoría del fondo para reporting (ahorro, inversión, etc.)")
+        help_text="Se deduce del producto: cuenta (dinero disponible) o inversión.")
+    producto = models.CharField(max_length=20, choices=PRODUCTO_CHOICES, blank=True, default='', db_default='',
+        help_text="Qué es: cuenta corriente, remunerada, cartera gestionada, ETF...")
+    # Los detalles del producto. Cada uno rellena los suyos; vacío = no se sabe.
+    interes = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True,
+        help_text="Interés anual (%), en cuentas remuneradas y depósitos.")
+    comision = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True,
+        help_text="Comisión anual (%), en carteras y fondos.")
+    vencimiento = models.DateField(null=True, blank=True)
+    isin = models.CharField(max_length=20, blank=True, default='', db_default='',
+        help_text="ISIN o ticker.")
+    riesgo = models.PositiveSmallIntegerField(null=True, blank=True,
+        help_text="Nivel de riesgo del folleto, de 1 a 7.")
+    notas = models.CharField(max_length=300, blank=True, default='', db_default='')
     modo_aportacion = models.CharField(max_length=20, choices=MODO_APORTACION_CHOICES, default='proporcional')
     color = models.CharField(max_length=7, default='#a259ff')
     cuenta_asociada = models.CharField(max_length=150, blank=True, default='',
@@ -1407,7 +1443,26 @@ class FondoFamiliar(models.Model):
         unique_together = ('hogar', 'nombre')
 
     def __str__(self):
-        return f"{self.nombre} ({self.get_tipo_fondo_display()})"
+        return f"{self.nombre} ({self.get_producto_display()})"
+
+    def save(self, *args, **kwargs):
+        # El producto manda; el tipo solo lo resume para el motor y Evolución.
+        if not self.producto:
+            self.producto = 'otra_inversion' if self.tipo_fondo == 'inversion' else 'cuenta'
+        self.tipo_fondo = 'inversion' if self.producto in PRODUCTOS_INVERSION else 'comun'
+        campos = kwargs.get('update_fields')
+        if campos is not None and 'producto' in campos:
+            kwargs['update_fields'] = {*campos, 'tipo_fondo'}
+        super().save(*args, **kwargs)
+
+    @property
+    def producto_nombre(self):
+        return self.get_producto_display()
+
+    @property
+    def puede_pagar(self):
+        """¿Pueden salir gastos de aquí?"""
+        return self.producto in PRODUCTOS_DE_PAGO
 
     @property
     def titular_nombre(self):
@@ -1487,6 +1542,8 @@ class ReglaReparto(models.Model):
         help_text="Si se especifica, esta regla aplica solo a este miembro. Si vacio, aplica al total del hogar.")
     solo_mes = models.IntegerField(null=True, blank=True, choices=MESES_CHOICES,
         help_text='Si se especifica, esta regla SOLO se aplica en ese mes. Vacio = todos los meses.')
+    para_ahorro = models.BooleanField(default=False, db_default=False,
+        help_text='Este dinero se manda para ahorrarlo; si no, para usarlo.')
     color = models.CharField(max_length=7, default='#a259ff')
     orden = models.IntegerField(default=0)
     activo = models.BooleanField(default=True)
@@ -1612,6 +1669,8 @@ class SubsobreFondo(models.Model):
         help_text="Si se indica, el importe de este sobre se transfiere a otro fondo.")
     solo_mes = models.IntegerField(null=True, blank=True, choices=MESES_CHOICES,
         help_text='Si se especifica, este sobre SOLO aplica en ese mes. Vacio = todos los meses.')
+    para_ahorro = models.BooleanField(default=False, db_default=False,
+        help_text='Este dinero se manda para ahorrarlo; si no, para usarlo.')
     orden = models.IntegerField(default=0)
     activo = models.BooleanField(default=True)
 
@@ -1770,7 +1829,7 @@ class CierreMensual(models.Model):
     # Nulos = cierre tomado antes de que existieran estos campos: para esos
     # meses se sigue usando el valor en vivo (no se puede inventar el pasado).
     ahorro = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
-        help_text='Importe que ese mes salió hacia fondos de ahorro.')
+        help_text='Importe que ese mes se mandó a ahorrar.')
     libre = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
         help_text='Dinero que quedó libre ese mes, sin asignar a ningún fondo.')
     ingreso_previsto = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,

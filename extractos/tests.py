@@ -7538,7 +7538,7 @@ class GastoPuntualTests(TestCase):
         from finanzas.distribucion import calcular_flujos
         from finanzas.models import FondoFamiliar, SubsobreFondo
         comun = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Común', tipo_fondo='comun')
-        provision = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Provisión', tipo_fondo='ahorro')
+        provision = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Provisión', producto='deposito')
         SubsobreFondo.objects.create(fondo=comun, nombre='Aporte gastos anuales', bloque='anual',
                                      fondo_destino=provision)
 

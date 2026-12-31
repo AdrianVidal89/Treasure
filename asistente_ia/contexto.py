@@ -80,7 +80,7 @@ def construir_contexto_financiero(hogar):
     fondos = list(FondoFamiliar.objects.filter(hogar=hogar, activo=True))
     for fondo in fondos[:MAX_FONDOS_DETALLADOS]:
         extra = f" (cartera ~{fondo.valor_cartera})" if fondo.tipo_fondo == 'inversion' else ""
-        partes.append(f"- Fondo '{fondo.nombre}' ({fondo.get_tipo_fondo_display()}){extra}.")
+        partes.append(f"- Fondo '{fondo.nombre}' ({fondo.get_producto_display()}){extra}.")
     if len(fondos) > MAX_FONDOS_DETALLADOS:
         restantes = len(fondos) - MAX_FONDOS_DETALLADOS
         partes.append(f"- … y {restantes} fondos más (truncado; usa query sobre 'fondos').")

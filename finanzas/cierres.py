@@ -50,7 +50,7 @@ CLAVES_DETALLE = (
     'calculos_cubrir', 'reglas_aplicadas', 'ingresos_fuera_reparto',
     'total_fuera_reparto', 'total_fuera_reparto_mes', 'ingresos_a_decidir', 'puntuales', 'aporte_puntuales', 'puntuales_en_aporte',
     'gastos_hogar_total', 'total_gastos_individuales', 'total_gastos_cubiertos',
-    'libre_personal', 'libre_comun', 'orden_cuentas',
+    'libre_personal', 'libre_comun', 'orden_cuentas', 'ahorro_reservas',
 )
 _IMPORTE = re.compile(r'^-?\d+\.\d{2}$')
 _CENT = Decimal('0.01')
@@ -75,7 +75,8 @@ def _plano(v):
         return {'__obj': 1, 'id': v.id, 'first_name': v.first_name, 'username': v.username}
     if isinstance(v, FondoFamiliar):
         return {'__obj': 1, 'id': v.id, 'nombre': v.nombre, 'color': v.color,
-                'tipo_fondo': v.tipo_fondo, 'cuenta_asociada': v.cuenta_asociada}
+                'tipo_fondo': v.tipo_fondo, 'producto_nombre': v.producto_nombre,
+                'cuenta_asociada': v.cuenta_asociada}
     if isinstance(v, ReglaReparto):
         return {'__obj': 1, 'id': v.id, 'nombre': v.nombre, 'color': v.color}
     if isinstance(getattr(v, 'user', None), User):

@@ -395,6 +395,7 @@ def crear_regla(request):
                 fondo=fondo, usuario_id=usuario_id,
                 porcentaje=porcentaje, importe_fijo=importe_fijo,
                 color=color, orden=max_orden, solo_mes=solo_mes,
+                para_ahorro=request.POST.get('para_ahorro') == '1',
             )
             messages.success(request, f"Regla '{nombre}' creada.")
 
@@ -434,6 +435,8 @@ def editar_regla(request, regla_id):
             regla.usuario_id = usuario_id if usuario_id else None
             regla.porcentaje = porcentaje
             regla.importe_fijo = importe_fijo
+            if 'para_ahorro' in request.POST:
+                regla.para_ahorro = request.POST['para_ahorro'] == '1'
             regla.color = color
             solo_mes_raw = request.POST.get('solo_mes', '')
             regla.solo_mes = int(solo_mes_raw) if solo_mes_raw.isdigit() else None
@@ -455,6 +458,24 @@ def eliminar_regla(request, regla_id):
     regla.delete()
     messages.success(request, f"Regla '{nombre}' eliminada.")
     return redirect('finanzas:vista_distribucion')
+
+
+@login_required
+@require_POST
+def marcar_ahorro(request, que, envio_id):
+    """Un envío pasa a ser para ahorrar o para usar, desde su propia línea."""
+    profile, hogar = _get_hogar_o_redirect(request)
+    if not hogar:
+        return redirect('dashboard')
+
+    if que == 'regla':
+        envio = get_object_or_404(ReglaReparto, id=envio_id, hogar=hogar)
+    else:
+        envio = get_object_or_404(SubsobreFondo, id=envio_id, fondo__hogar=hogar)
+    envio.para_ahorro = request.POST.get('para_ahorro') == '1'
+    envio.save(update_fields=['para_ahorro'])
+    messages.success(request, f"«{envio.nombre}» es para {'ahorrar' if envio.para_ahorro else 'usar'}.")
+    return redirect(reverse('finanzas:vista_distribucion') + '#paso-reparte')
 
 
 @login_required
@@ -586,6 +607,8 @@ def _guardar_movimiento(request, hogar, fondo, ss=None):
     ss.bloque = bloque
     ss.importe_manual = importe if not (bloque or calculo or elegidos) and importe > 0 else None
     ss.fondo_destino = destino
+    if 'para_ahorro' in request.POST:
+        ss.para_ahorro = request.POST['para_ahorro'] == '1'
     ss.solo_mes = int(solo_mes_raw) if solo_mes_raw.isdigit() and 1 <= int(solo_mes_raw) <= 12 else None
     # Guarda antes la foto de los meses cerrados (signals.py), así que lo que
     # viene detrás ya no los toca.

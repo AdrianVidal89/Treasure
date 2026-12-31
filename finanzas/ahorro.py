@@ -1,14 +1,10 @@
-"""El ahorro del mes contado como lo cuenta una familia: todo lo que no se gasta.
+"""Lo que sobra en el mes, y cuánto de eso se manda a ahorrar.
 
-El motor de distribución separa «ahorro», «inversión» y «libre» según el tipo
-de fondo al que va cada euro. Pero si el presupuesto ya incluye el gasto
-discrecional, lo que sobra no es dinero libre para gastar: es dinero que no se
-va a usar, o sea, ahorro. Aquí se cuenta así:
+    ahorro (lo que sobra) = ingresos − gastos
 
-    ahorro = ingresos − gastos
-
-y se desglosa por el sitio al que va cada euro (Bankinter, el depósito, el
-fondo indexado…), para que se vea dónde acaba.
+se desglosa por el sitio en el que acaba cada euro. Un destino es ahorro si el
+dinero llegó con un envío marcado «para ahorrar»; el tipo de fondo no lo
+decide. `apartado` es lo que suman esos, y `sin_destino`, lo demás.
 
 Funciona igual con un flujo en vivo y con la foto de un mes cerrado: solo
 usa claves que guardan las dos (ver `cierres.CLAVES_DETALLE`).
@@ -23,7 +19,7 @@ _CENT = Decimal('0.01')
 CLASES = {
     'ahorro': 'Ahorro',
     'inversion': 'Inversión',
-    'colchon': 'Sobra en un fondo de gastos',
+    'colchon': 'Se queda en una cuenta',
     'en_cuenta': 'Se queda en la cuenta de cada uno',
     'aparte': 'No se reparte',
     'sin_fondo': 'Gastos que no paga ningún fondo',
@@ -68,6 +64,9 @@ def desglose_ahorro(d):
             'clase': 'aparte',
             'importe': importe,
         })
+    for r in d.get('ahorro_reservas') or []:
+        destinos.append({'nombre': r['nombre'], 'color': r.get('color') or '', 'cuenta': '',
+                         'clase': 'ahorro', 'ahorro': True, 'importe': r['importe']})
     cubiertos = _CERO
     for fa in d.get('fondos_aportaciones') or []:
         fondo = fa.get('fondo')
@@ -80,6 +79,26 @@ def desglose_ahorro(d):
         cub_hogar = fa.get('gastos_hogar_cubiertos')
         cubiertos += cub if cub_hogar is None else cub_hogar
 
+        base = {
+            'nombre': _attr(fondo, 'nombre', 'Fondo'),
+            'color': _attr(fondo, 'color', '') or '',
+            'cuenta': _attr(fondo, 'cuenta_asociada', '') or '',
+        }
+        if fa.get('ahorro_marcado') is not None:
+            queda = neta - cub
+            marcado = max(min(fa['ahorro_marcado'], queda), _CERO)
+            resto = queda - marcado
+            invertido = tipo == 'inversion'
+            if marcado >= _CENT:
+                destinos.append({**base, 'clase': 'inversion' if invertido else 'ahorro',
+                                 'ahorro': True, 'importe': marcado})
+            if abs(resto) >= _CENT:
+                destinos.append({**base, 'importe': resto, 'clase': (
+                    'falta' if resto < 0 else 'inversion' if invertido
+                    else 'en_cuenta' if fa.get('cobra') else 'colchon')})
+            continue
+
+        # Foto de un mes cerrado cuando el ahorro lo decidía el tipo de fondo.
         if fa.get('cobra'):
             # La cuenta donde cobra alguien: lo que queda es suyo.
             importe = neta - cub
@@ -100,13 +119,8 @@ def desglose_ahorro(d):
 
         if abs(importe) < _CENT:
             continue
-        destinos.append({
-            'nombre': _attr(fondo, 'nombre', 'Fondo'),
-            'color': _attr(fondo, 'color', '') or '',
-            'cuenta': _attr(fondo, 'cuenta_asociada', '') or '',
-            'clase': clase,
-            'importe': importe,
-        })
+        destinos.append({**base, 'clase': clase, 'importe': importe,
+                         'ahorro': clase in ('ahorro', 'inversion')})
 
     sin_fondo = (d.get('gastos_hogar_total') or _CERO) - cubiertos
     if sin_fondo >= _CENT:
@@ -139,6 +153,7 @@ def desglose_ahorro(d):
         x['pct_ingreso'] = pct(-x['importe'], ingreso)
 
     inversion = sum((x['importe'] for x in positivos if x['clase'] == 'inversion'), _CERO)
+    apartado = sum((x['importe'] for x in positivos if x.get('ahorro')), _CERO)
     from .distribucion import clasificar_salud
     return {
         'semaforo': clasificar_salud(pct(ahorro, ingreso))[0],
@@ -146,7 +161,10 @@ def desglose_ahorro(d):
         'gastos': gastos,
         'ahorro': ahorro,
         'inversion': inversion,
-        'guardado': ahorro - inversion,
+        'apartado': apartado,
+        'sin_destino': bruto - apartado,
+        'a_ahorro': [x for x in positivos if x.get('ahorro')],
+        'a_otros': [x for x in positivos if not x.get('ahorro')],
         'tasa': pct(ahorro, ingreso),
         'pct_gastos': pct(gastos, ingreso) if ahorro >= 0 else 100.0,
         'pct_ahorro': pct(max(ahorro, _CERO), ingreso),

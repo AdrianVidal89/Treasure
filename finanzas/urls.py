@@ -115,6 +115,7 @@ urlpatterns = [
     path('fondos/gasto/<int:partida_id>/desasignar/', views_fondos.desasignar_gasto_fondo, name='desasignar_gasto_fondo'),
 
     # Subsobres
+    path('distribucion/envio/<str:que>/<int:envio_id>/ahorro/', views_distribucion.marcar_ahorro, name='marcar_ahorro'),
     path('distribucion/fondo/<int:fondo_id>/subsobre/crear/', views_distribucion.crear_subsobres, name='crear_subsobres'),
     path('distribucion/ingreso/<int:ingreso_id>/cuenta/', views_distribucion.elegir_cuenta_ingreso, name='elegir_cuenta_ingreso'),
     path('distribucion/cuenta-nomina/', views_distribucion.elegir_cuenta_nomina, name='elegir_cuenta_nomina'),

@@ -152,12 +152,12 @@
                     {% for f in form.fondo.field.queryset %}
                     <option value="{{ f.id }}" data-tipo="{{ f.tipo_fondo }}"
                             {% if form.instance.fondo_id == f.id %}selected{% endif %}>
-                        {{ f.nombre }} ({{ f.get_tipo_fondo_display }}){% if f.cuenta_asociada %} · {{ f.cuenta_asociada }}{% endif %}
+                        {{ f.nombre }} ({{ f.producto_nombre }}){% if f.cuenta_asociada %} · {{ f.cuenta_asociada }}{% endif %}
                     </option>
                     {% endfor %}
                 </select>
                 <div id="ayuda-fondo-deposito" style="display:none; font-size: 0.75rem; color: var(--muted); margin-top: 4px;">
-                    Vincula el depósito a un fondo (de ahorro o común) para poder asignarle
+                    Vincula el depósito a un fondo para poder asignarle
                     <strong>reglas de reparto y transferencias</strong> en Distribución. En Evolución, el
                     saldo de ese fondo se rellenará solo con el valor real del depósito.
                 </div>

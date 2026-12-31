@@ -73,8 +73,9 @@ class PartidaGastoAdmin(admin.ModelAdmin):
 
 @admin.register(FondoFamiliar)
 class FondoFamiliarAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'hogar', 'propietario', 'tipo_fondo', 'modo_aportacion', 'cuenta_asociada', 'activo')
-    list_filter = ('hogar', 'tipo_fondo', 'modo_aportacion')
+    list_display = ('nombre', 'hogar', 'propietario', 'producto', 'modo_aportacion', 'cuenta_asociada', 'activo')
+    list_filter = ('hogar', 'producto', 'modo_aportacion')
+    readonly_fields = ('tipo_fondo',)  # lo pone el producto
 
 @admin.register(ReglaReparto)
 class ReglaRepartoAdmin(admin.ModelAdmin):

@@ -26,8 +26,8 @@ class DesgloseAhorroTests(TestCase):
             num_pagas=12, activo=True)  # 5.000 €/mes
         cat = CategoriaGasto.objects.create(hogar=self.hogar, nombre='Casa', tipo='fijo')
         self.conjunta = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Conjunta', tipo_fondo='comun')
-        # Una cuenta «común» que no paga nada: lo que entra es ahorro, no «libre».
-        self.bankinter = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Bankinter', tipo_fondo='comun')
+        # Es ahorro porque la regla que le manda el dinero lo dice.
+        self.bankinter = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Bankinter', producto='remunerada')
         self.sp500 = FondoFamiliar.objects.create(hogar=self.hogar, nombre='SP500', tipo_fondo='inversion')
         PartidaGasto.objects.create(hogar=self.hogar, categoria=cat, nombre='Súper',
                                     importe=D('2000'), periodicidad='mensual', fondo_asignado=self.conjunta)
@@ -37,7 +37,7 @@ class DesgloseAhorroTests(TestCase):
         ReglaReparto.objects.create(hogar=self.hogar, fondo=self.conjunta, nombre='Común',
                                     tipo_regla='cubrir_fondo', usuario=self.user, orden=1)
         ReglaReparto.objects.create(hogar=self.hogar, fondo=self.bankinter, nombre='Resto',
-                                    tipo_regla='resto', usuario=self.user, orden=2)
+                                    tipo_regla='resto', usuario=self.user, orden=2, para_ahorro=True)
         SubsobreFondo.objects.create(fondo=self.conjunta, nombre='Inversión', tipo='libre',
                                      importe_manual=D('300'), fondo_destino=self.sp500)
 
@@ -71,8 +71,8 @@ class DesgloseAhorroTests(TestCase):
         self.client.force_login(self.user)
         resp = self.client.get(reverse('finanzas:vista_distribucion'))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, 'Este mes ahorráis')
-        self.assertContains(resp, 'A dónde va lo que ahorráis')
+        self.assertContains(resp, 'Este mes os sobran')
+        self.assertContains(resp, 'A dónde va lo que sobra')
         self.assertNotContains(resp, 'stat-tile-label">Libre')
 
     def test_el_panel_enseña_el_patrimonio(self):

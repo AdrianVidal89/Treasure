@@ -67,28 +67,28 @@
     <a href="#paso-fondos">Cada cuenta</a>
 </nav>
 
-<!-- ===== RESUMEN: lo que entra, lo que se gasta y lo que se ahorra =====
-     Todo lo que no se gasta es ahorro: el discrecional ya está en los gastos,
-     así que lo que sobra no es «libre», es dinero que no se va a usar. -->
+<!-- ===== RESUMEN: lo que entra, lo que se gasta y lo que sobra =====
+     Sobra lo que no se gasta. De eso, es ahorro lo que se manda con un envío
+     marcado «para ahorrar». -->
 <div id="reparto-vivo">
 {{ gastos_a_elegir|json_script:"gastos-datos" }}
 <section class="ahorro-hero{% if ah.en_numeros_rojos %} en-rojo{% endif %}" aria-label="Resumen del mes">
     <div class="ah-cabeza">
         <div class="ah-titular">
-            <span class="ah-etiqueta">{% if ah.en_numeros_rojos %}Este mes gastáis más de lo que entra{% else %}Este mes ahorráis{% endif %}</span>
+            <span class="ah-etiqueta">{% if ah.en_numeros_rojos %}Este mes gastáis más de lo que entra{% else %}Este mes os sobran{% endif %}</span>
             <span class="ah-cifra numero">{{ ah.ahorro|euro:0 }}</span>
-            <span class="ah-sub">el <strong class="semaforo-{{ ah.semaforo|default:d.semaforo }}">{{ ah.tasa|floatformat:1 }} %</strong> de lo que entra{% if ah.inversion %} · {{ ah.inversion|euro:0 }} van a inversión{% endif %}</span>
+            <span class="ah-sub">el <strong class="semaforo-{{ ah.semaforo|default:d.semaforo }}">{{ ah.tasa|floatformat:1 }} %</strong> de lo que entra{% if ah.apartado %} · <strong>{{ ah.apartado|euro:0 }}</strong> mandados a ahorrar{% elif not ah.en_numeros_rojos %} · nada mandado a ahorrar{% endif %}</span>
         </div>
         <dl class="ah-cuentas">
             <div><dt>Entra</dt><dd class="numero">{{ ah.ingreso|euro:0 }}</dd></div>
             <div><dt>Se gasta</dt><dd class="numero">{{ ah.gastos|euro:0 }}</dd></div>
-            <div class="ah-cuentas-total"><dt>Se ahorra</dt><dd class="numero">{{ ah.ahorro|euro:0 }}</dd></div>
+            <div class="ah-cuentas-total"><dt>{% if ah.en_numeros_rojos %}Falta{% else %}Sobra{% endif %}</dt><dd class="numero">{{ ah.ahorro|euro:0 }}</dd></div>
         </dl>
     </div>
 
     <!-- Una sola barra de 100 % = lo que entra: gasto a la izquierda, el ahorro
          a la derecha partido por el sitio al que va. -->
-    <div class="ah-barra" role="img" aria-label="Gastos {{ ah.pct_gastos }} %, ahorro {{ ah.pct_ahorro }} %">
+    <div class="ah-barra" role="img" aria-label="Gastos {{ ah.pct_gastos }} %, sobra {{ ah.pct_ahorro }} %">
         <div class="ah-seg ah-seg-gasto" style="flex-basis:{{ ah.pct_gastos|unlocalize }}%;">
             <span>Gastos · {{ ah.pct_gastos|floatformat:0 }} %</span>
         </div>
@@ -101,16 +101,12 @@
 
     {% if ah.destinos or ah.restas %}
     <details class="ah-destinos">
-        <summary class="ah-destinos-titulo">A dónde va lo que ahorráis</summary>
+        <summary class="ah-destinos-titulo">A dónde va lo que sobra</summary>
         <ul class="ah-lista">
-            {% for x in ah.destinos %}
-            <li class="ah-fila">
-                <span class="ah-punto ah-c-{{ x.clase }}"{% if x.color %} style="--c:{{ x.color }};"{% endif %}></span>
-                <span class="ah-nombre">{{ x.nombre }}{% if x.clase == 'inversion' %} <em class="ah-tag">inversión</em>{% elif x.clase == 'colchon' %} <em class="ah-tag">sobra en el fondo</em>{% elif x.clase == 'aparte' %} <a class="ah-tag ah-tag-aparte" href="#paso-aparte">no se reparte</a>{% endif %}</span>
-                <span class="ah-pct numero">{{ x.pct_ingreso|floatformat:1 }} %</span>
-                <span class="ah-importe numero">{{ x.importe|euro:2 }}</span>
-            </li>
-            {% endfor %}
+            {% if ah.a_ahorro %}<li class="ah-fila ah-grupo"><span class="ah-punto"></span><span class="ah-nombre">Mandado a ahorrar</span><span class="ah-pct"></span><span class="ah-importe numero">{{ ah.apartado|euro:2 }}</span></li>{% endif %}
+            {% for x in ah.a_ahorro %}{% include "finanzas/distribucion/_destino.html" %}{% endfor %}
+            {% if ah.a_otros %}<li class="ah-fila ah-grupo"><span class="ah-punto"></span><span class="ah-nombre">Sin marcar como ahorro</span><span class="ah-pct"></span><span class="ah-importe numero">{{ ah.sin_destino|euro:2 }}</span></li>{% endif %}
+            {% for x in ah.a_otros %}{% include "finanzas/distribucion/_destino.html" %}{% endfor %}
             {% for x in ah.restas %}
             <li class="ah-fila ah-resta">
                 <span class="ah-punto ah-c-{{ x.clase }}"></span>
@@ -121,7 +117,7 @@
             {% endfor %}
             <li class="ah-fila ah-total">
                 <span class="ah-punto"></span>
-                <span class="ah-nombre">Ahorro del mes</span>
+                <span class="ah-nombre">Sobra este mes</span>
                 <span class="ah-pct numero">{{ ah.tasa|floatformat:1 }} %</span>
                 <span class="ah-importe numero">{{ ah.ahorro|euro:2 }}</span>
             </li>
@@ -183,6 +179,7 @@
         {% for t in mapa.transferencias %}
         <li style="--fc: {{ t.color }};">
             <span class="mover-ruta"><b>{{ t.origen }}</b> <span aria-label="a">→</span> <b>{{ t.destino }}</b><small>{% if t.quien %}{{ t.quien }}{% if t.conceptos %} · {% endif %}{% endif %}{{ t.conceptos|join:" + " }}</small></span>
+            {% if t.ahorro %}<span class="para para-ahorro">{% if t.ahorro == t.importe %}para ahorrar{% else %}{{ t.ahorro|euro:0 }} para ahorrar{% endif %}</span>{% endif %}
             <span class="mover-importe numero">{{ t.importe|euro:2 }}</span>
         </li>
         {% empty %}
@@ -317,7 +314,7 @@
     <div class="paso-head">
         <div>
             <h3 class="paso-titulo">Cómo se mueve el dinero</h3>
-            <p class="paso-sub">{% if solo_lectura %}Tal y como se aplicó en {{ d.mes_nombre|lower }}. Para cambiarlo, ve a {{ mes_hoy_nombre|lower }}.{% else %}Se repite solo cada mes. Cada cuenta paga primero sus gastos y manda lo demás.{% endif %}</p>
+            <p class="paso-sub">{% if solo_lectura %}Tal y como se aplicó en {{ d.mes_nombre|lower }}. Para cambiarlo, ve a {{ mes_hoy_nombre|lower }}.{% else %}Se repite solo cada mes. Cada cuenta paga primero sus gastos y manda lo demás. Toca «para usar» o «para ahorrar» para decir qué es cada envío.{% endif %}</p>
         </div>
         {% if not solo_lectura %}<button type="button" onclick="mandarDinero({})" class="btn btn-primary btn-mini">＋ Mandar dinero</button>{% endif %}
     </div>
@@ -330,6 +327,7 @@
         <div class="regla-pill-info">
             <div class="regla-pill-nombre">{% if regla.cuenta_origen %}{{ regla.cuenta_origen }}{% elif regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% else %}Entre todos{% endif %} → {% if regla.fondo %}{{ regla.fondo.nombre }}{% else %}sin cuenta{% endif %}</div>
             <div class="regla-pill-sub">{% if regla.tipo_regla == 'porcentaje' %}{% if regla.porcentaje == 100 %}todo lo que sobre{% else %}{{ regla.porcentaje|floatformat:"-2" }} % de lo que sobre{% endif %}{% elif regla.tipo_regla == 'cubrir_fondo' %}{% if regla.usuario %}su parte de lo que necesita{% else %}lo que necesita{% endif %}, según lo que gana cada uno{% elif regla.tipo_regla == 'resto' %}todo lo que sobre{% else %}{{ regla.importe_fijo|euro:2 }} al mes{% endif %}{% if regla.solo_mes %} · solo {{ regla.get_solo_mes_display|lower }}{% endif %} · {{ regla.nombre }}</div>
+            {% include "finanzas/distribucion/_para.html" with que='regla' envio_id=regla.id ahorro=regla.para_ahorro %}
             {% if regla.este_mes %}
             <div class="regla-mueve">
                 {% for m in regla.este_mes %}<span class="mueve-chip" style="--uc: {{ m.uid|color_usuario }};"><span class="dot-uc"></span>{{ m.nombre }} {{ m.importe|euro:2 }}</span>{% endfor %}
@@ -344,7 +342,7 @@
             <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarRegla(this)"
                 data-id="{{ regla.id|unlocalize }}" data-nombre="{{ regla.nombre }}" data-origen="{% if regla.usuario_id %}p{{ regla.usuario_id|unlocalize }}{% else %}todos{% endif %}" data-quien="{% if regla.usuario %}{{ regla.usuario.first_name|default:regla.usuario.username }}{% endif %}"
                 data-destino="{{ regla.fondo_id|default:''|unlocalize }}" data-modo="{% if regla.tipo_regla == 'cubrir_fondo' %}cubrir{% else %}{{ regla.tipo_regla }}{% endif %}"
-                data-importe="{{ regla.importe_fijo|unlocalize }}" data-porcentaje="{{ regla.porcentaje|unlocalize }}" data-color="{{ regla.color }}" data-mes="{{ regla.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+                data-importe="{{ regla.importe_fijo|unlocalize }}" data-porcentaje="{{ regla.porcentaje|unlocalize }}" data-color="{{ regla.color }}" data-ahorro="{{ regla.para_ahorro|yesno:'1,0' }}" data-mes="{{ regla.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
             <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_regla' regla.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
         </div>
         {% endif %}
@@ -431,13 +429,14 @@
                 {% elif ss.gastos_ids %}<span class="cascada-auto" title="Lo que suman esos gastos: se actualiza solo si cambian.">= {{ ss.que_gastos }}</span>
                 {% else %}<span class="cascada-auto fijo" title="Importe fijo que escribiste tú: NO cambia al tocar el presupuesto. Edítalo si quieres que siga a un bloque.">fijo</span>{% endif %}
                 {{ ss.nombre }}{% if ss.solo_mes %} · solo {{ ss.solo_mes_display|lower }}{% endif %}</div>
+            {% include "finanzas/distribucion/_para.html" with que='movimiento' envio_id=ss.id ahorro=ss.para_ahorro %}
         </div>
         <span class="mover-importe numero">{{ ss.importe|euro:2 }}</span>
         {% if not solo_lectura %}<div class="regla-botones">
             <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
                 data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ fa.fondo.id|unlocalize }}" data-destino="{{ ss.fondo_destino.id|default:''|unlocalize }}"
                 data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% elif ss.gastos_ids %}gastos{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}" data-gastos="{{ ss.gastos_ids|default:''|join:',' }}" data-menos="{{ ss.menos_ids|default:''|join:',' }}"
-                data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+                data-ahorro="{{ ss.para_ahorro|yesno:'1,0' }}" data-importe="{{ ss.importe|unlocalize }}" data-porcentaje="{{ ss.porcentaje|default:0|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
             <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
         </div>{% endif %}
     </div>
@@ -450,12 +449,13 @@
             <div class="regla-pill-info">
                 <div class="regla-pill-nombre">{{ ss.fondo.nombre }} → {% if ss.fondo_destino %}{{ ss.fondo_destino.nombre }}{% else %}reserva en la misma cuenta{% endif %}</div>
                 <div class="regla-pill-sub">{% if ss.solo_mes and ss.solo_mes != d.mes %}solo {{ ss.get_solo_mes_display|lower }}{% else %}este mes no mueve nada{% endif %}{% if ss.calculo %} · {{ ss.get_calculo_display|lower }}{% endif %} · {{ ss.nombre }}</div>
+                {% include "finanzas/distribucion/_para.html" with que='movimiento' envio_id=ss.id ahorro=ss.para_ahorro %}
             </div>
             <div class="regla-botones">
                 <button type="button" class="r-btn" title="Cambiar" aria-label="Cambiar" onclick="editarMovimiento(this)"
                     data-id="{{ ss.id|unlocalize }}" data-nombre="{{ ss.nombre }}" data-origen="c{{ ss.fondo_id|unlocalize }}" data-destino="{{ ss.fondo_destino_id|default:''|unlocalize }}"
                     data-modo="{% if ss.calculo %}{{ ss.calculo }}{% elif ss.bloque %}bloque{% elif ss.gastos_ids %}gastos{% else %}fijo{% endif %}" data-bloque="{{ ss.bloque }}" data-gastos="{{ ss.gastos_ids|default:''|join:',' }}" data-menos="{{ ss.menos_ids|default:''|join:',' }}"
-                    data-importe="{{ ss.importe_manual|default:0|unlocalize }}" data-porcentaje="{{ ss.porcentaje|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
+                    data-ahorro="{{ ss.para_ahorro|yesno:'1,0' }}" data-importe="{{ ss.importe_manual|default:0|unlocalize }}" data-porcentaje="{{ ss.porcentaje|unlocalize }}" data-mes="{{ ss.solo_mes|default:'' }}"><svg class="icon"><use href="#i-edit"/></svg></button>
                 <form method="post" data-en-vivo action="{% url 'finanzas:eliminar_subsobres' ss.id %}">{% csrf_token %}<button type="submit" class="r-btn" title="Quitar" aria-label="Quitar" onclick="return confirm('¿Quitar este envío de dinero?')"><svg class="icon"><use href="#i-trash"/></svg></button></form>
             </div>
         </div>
@@ -477,7 +477,7 @@
     {% for fa in d.fondos_aportaciones %}{% if fa.total_aportacion_base or fa.gastos_cubiertos or fa.total_cascada_saliente %}
     <details class="cuenta" id="cuenta-{{ fa.fondo.id|unlocalize }}" style="--fc: {{ fa.fondo.color }};">
         <summary>
-            <span class="cuenta-nombre">{{ fa.fondo.nombre }}{% if fa.cobra %} <span class="tag-tipo tag-cobra">Aquí cobra {{ fa.cobra }}</span>{% elif fa.fondo.tipo_fondo != 'comun' %} <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>{% endif %}</span>
+            <span class="cuenta-nombre">{{ fa.fondo.nombre }}{% if fa.cobra %} <span class="tag-tipo tag-cobra">Aquí cobra {{ fa.cobra }}</span>{% elif fa.fondo.producto_nombre %} <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{{ fa.fondo.producto_nombre }}</span>{% elif fa.fondo.tipo_fondo != 'comun' %} <span class="tag-tipo tag-{{ fa.fondo.tipo_fondo }}">{% if fa.fondo.tipo_fondo == 'ahorro' %}Ahorro{% else %}Inversión{% endif %}</span>{% endif %}</span>
             {% with q=fa.queda|default_if_none:fa.total_aportacion_neta %}<span class="cuenta-queda numero {% if q < 0 %}mal{% endif %}">{% if q < 0 %}faltan {{ q|absoluto|euro:2 }}{% else %}quedan {{ q|euro:2 }}{% endif %}</span>{% endwith %}
         </summary>
         <div class="fondo-estado-filas">
@@ -566,7 +566,14 @@
                     <option value="todos">Entre todos, según lo que gana cada uno</option>
                 </select>
             </div>
-            <div class="fg"><label for="dn-destino">Va a</label><select name="fondo_id" id="dn-destino"><option value="">Se queda reservado en la misma cuenta</option>{% for f in fondos %}<option value="{{ f.id|unlocalize }}">{{ f.nombre }}</option>{% endfor %}</select></div>
+            <div class="fg"><label for="dn-destino">Va a</label><select name="fondo_id" id="dn-destino"><option value="">Se queda reservado en la misma cuenta</option>{% for f in fondos %}<option value="{{ f.id|unlocalize }}"{% if not f.puede_pagar %} data-guarda="1"{% endif %}>{{ f.nombre }}</option>{% endfor %}</select></div>
+            <fieldset class="fg dn-para">
+                <legend>¿Para qué es?</legend>
+                <div class="aparte-opciones">
+                    <label class="aparte-opt"><input type="radio" name="para_ahorro" value="0" checked>Para usar</label>
+                    <label class="aparte-opt"><input type="radio" name="para_ahorro" value="1">Para ahorrar</label>
+                </div>
+            </fieldset>
             <div class="fg">
                 <label for="dn-modo">¿Cuánto?</label>
                 <select name="modo_importe" id="dn-modo">
@@ -641,6 +648,21 @@
 }
 /* Una cifra que se actualiza sola y una tecleada se leen igual y no son lo
    mismo: la que no sigue a nada lo dice, para no tener que mirarla dos veces. */
+.para { display:inline-flex; align-items:center; gap:5px; margin-top:6px; padding:3px 10px; border-radius:999px; border:1px solid var(--border-strong); background:transparent; color:var(--muted); font:inherit; font-size:0.72rem; font-weight:600; white-space:nowrap; }
+.para-ahorro { color:var(--success); border-color:color-mix(in srgb, var(--success) 40%, transparent); background:color-mix(in srgb, var(--success) 10%, transparent); }
+.para-form { margin:0; }
+button.para { cursor:pointer; transition:transform 120ms cubic-bezier(.23,1,.32,1), border-color 160ms cubic-bezier(.23,1,.32,1); }
+button.para:active { transform:scale(0.97); }
+@media (hover:hover) and (pointer:fine) { button.para:hover { border-color:var(--text-color); } }
+.mover-lista .para { margin:0 0 0 auto; }
+.ah-grupo { font-weight:700; }
+.dn-para { border:0; padding:0; margin-inline:0; }
+.dn-para legend { padding:0; font-size:0.75rem; font-weight:600; color:var(--muted); margin-bottom:5px; }
+.modal-box .dn-para label { margin:0; position:relative; }
+.dn-para input { position:absolute; opacity:0; width:1px; height:1px; }
+.dn-para label:has(input:checked) { background:var(--surface); color:var(--text-color); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+.dn-para label:has(input:focus-visible) { outline:2px solid var(--primary-color); outline-offset:1px; }
+@media (max-width:700px) { button.para { min-height:44px; padding-inline:14px; } .dn-para .aparte-opt { min-height:44px; display:inline-flex; align-items:center; } }
 .cascada-auto.fijo { border-style:dashed; opacity:.75; }
 /* Movimientos entre fondos */
 .cascada-row {
@@ -1229,6 +1251,9 @@ function mandarDinero(d){
     $d('bloque').value = d.bloque || 'anual';
     $d('nombre').value = d.nombre || '';
     $d('mes').value = d.mes || '';
+    // Uno nuevo se propone según a dónde va; si se elige a mano, manda lo elegido.
+    paraElegido = !!d.id;
+    ponerPara(d.id ? d.ahorro === '1' : guardaDinero());
     $d('color').value = d.color || '#2f6fe0';
     $d('mas').open = !!d.mes;
     var ids = function(t){ return new Set((t || '').split(',').filter(Boolean).map(Number)); };
@@ -1240,6 +1265,14 @@ function mandarDinero(d){
     abrir('modal-dinero');
     (d.origen ? $d('modo') : origen).focus();
 }
+var paraElegido = false;
+function ponerPara(ahorro){ document.querySelector('#form-dinero [name=para_ahorro][value="' + (ahorro ? 1 : 0) + '"]').checked = true; }
+function guardaDinero(){
+    var o = $d('destino').selectedOptions[0];
+    return !!(o && o.dataset.guarda) && ['cubrir', 'gastos', 'bloque'].indexOf($d('modo').value) === -1;
+}
+document.querySelectorAll('#form-dinero [name=para_ahorro]').forEach(function(r){ r.addEventListener('change', function(){ paraElegido = true; }); });
+['destino', 'modo'].forEach(function(c){ $d(c).addEventListener('change', function(){ if(!paraElegido) ponerPara(guardaDinero()); }); });
 function editarRegla(b){ mandarDinero(Object.assign({que:'regla'}, b.dataset)); }
 function editarMovimiento(b){ mandarDinero(Object.assign({que:'movimiento'}, b.dataset)); }
 $d('origen').addEventListener('change', ajustarDinero);

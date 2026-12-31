@@ -1,0 +1,1 @@
+{% for grupo, opciones in productos %}<optgroup label="{{ grupo }}">{% for valor, nombre in opciones %}<option value="{{ valor }}">{{ nombre }}</option>{% endfor %}</optgroup>{% endfor %}

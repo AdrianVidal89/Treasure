@@ -334,12 +334,8 @@
                 <input type="text" name="nombre" placeholder="Ej: CaixaBank, Depósito Revolut..." required>
             </div>
             <div class="fg">
-                <label>Tipo</label>
-                <select name="tipo_fondo">
-                    <option value="comun">Cuenta corriente (liquidez)</option>
-                    <option value="ahorro">Ahorro / depósito</option>
-                    <option value="inversion">Inversión</option>
-                </select>
+                <label>Qué es</label>
+                <select name="producto">{% include "finanzas/fondos/_productos.html" %}</select>
             </div>
             <div class="fg">
                 <label>Cuenta bancaria asociada (opcional)</label>

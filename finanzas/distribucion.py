@@ -9,10 +9,9 @@ Flujo:
   3. Reglas de reparto → aportaciones a fondos
   4. Subsobres / cascada entre fondos (filtrados por solo_mes), de la cuenta
      que recibe a la que va detrás: «todo lo que sobre» necesita ese orden
-  5. Categorización por tipo_fondo:
-     - comun: cubre gastos asignados, resto → libre
-     - ahorro: suma a ahorro total
-     - inversion: suma a inversión total
+  5. Qué es ahorro: lo dice cada envío (`para_ahorro`), no el fondo al que va.
+     Lo que llega a un fondo de inversión suma a la inversión; lo demás, si no
+     se marcó como ahorro, queda libre.
   6. KPIs y transferencias
 """
 from decimal import Decimal
@@ -465,14 +464,20 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'cobra': '', 'cobra_uid': None, 'ingreso_nomina': Decimal('0'),
         'ingreso_aparte': Decimal('0'),
         'entradas': [], 'salidas': [],
+        # Lo que llega y lo que sale marcado como ahorro.
+        'entra_ahorro': Decimal('0'), 'sale_ahorro': Decimal('0'),
     } for f in fondos}
+    # Lo marcado como ahorro que no va a ninguna cuenta («se queda reservado»).
+    ahorro_reservas = []
 
-    def _entra(fondo_id, importe_b, importe_p, origen, concepto, clase):
+    def _entra(fondo_id, importe_b, importe_p, origen, concepto, clase, ahorro=False):
         """Dinero que llega a una cuenta. Si es la de alguien, es suyo: puede
         seguir su camino con las reglas y movimientos que vengan después."""
         fa = fondos_aportaciones[fondo_id]
         fa['total_aportacion_base'] += importe_b
         fa['total_aportacion_pond'] += importe_p
+        if ahorro:
+            fa['entra_ahorro'] += importe_b
         if importe_b:
             fa['entradas'].append({
                 'origen': origen, 'concepto': concepto, 'importe': importe_b, 'clase': clase,
@@ -507,17 +512,23 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             # «Deja 300 € en mi cuenta»: no se transfiere nada, pero las reglas
             # siguientes ya no cuentan con ese dinero.
             dm['apartado'] += importe_b
+            if regla.para_ahorro:
+                fondos_aportaciones[cuenta.id]['entra_ahorro'] += importe_b
             return
         user = dm['miembro'].user
         if cuenta and importe_b:
             fondos_aportaciones[cuenta.id]['salidas'].append({
                 'destino': regla.fondo.nombre if regla.fondo else regla.nombre,
-                'concepto': regla.nombre, 'importe': importe_b,
+                'concepto': regla.nombre, 'importe': importe_b, 'ahorro': regla.para_ahorro,
             })
+            if regla.para_ahorro:
+                fondos_aportaciones[cuenta.id]['sale_ahorro'] += importe_b
+        if regla.para_ahorro and importe_b and regla.fondo_id not in fondos_aportaciones:
+            ahorro_reservas.append({'nombre': regla.nombre, 'color': regla.color, 'importe': importe_b})
         if regla.fondo_id and regla.fondo_id in fondos_aportaciones:
             _entra(regla.fondo_id, importe_b, importe_p,
                    cuenta.nombre if cuenta else (user.first_name or user.username),
-                   regla.nombre, 'regla')
+                   regla.nombre, 'regla', regla.para_ahorro)
             fondos_aportaciones[regla.fondo_id]['aportantes'].append({
                 'miembro': dm['miembro'],
                 'importe_base': importe_b, 'importe_pond': importe_p,
@@ -813,18 +824,24 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
             'fondo_destino': ss.fondo_destino,
             'solo_mes': ss.solo_mes,
             'solo_mes_display': ss.get_solo_mes_display() if ss.solo_mes else '',
+            'para_ahorro': ss.para_ahorro,
         })
         fa_origen['salidas'].append({
             'destino': ss.fondo_destino.nombre if ss.fondo_destino else 'Reserva',
-            'concepto': ss.nombre, 'importe': importe,
+            'concepto': ss.nombre, 'importe': importe, 'ahorro': ss.para_ahorro,
         })
+        if ss.para_ahorro:
+            fa_origen['sale_ahorro'] += importe
+            if ss.fondo_destino_id not in fondos_aportaciones:
+                ahorro_reservas.append({'nombre': ss.nombre, 'color': ss.fondo.color, 'importe': importe})
         if ss.fondo_id in duenio_de and not reservado:
             dm = datos_miembros[duenio_de[ss.fondo_id]]
             dm['libre_base'] -= importe
             dm['libre_ponderado'] -= importe
 
         if ss.fondo_destino_id and ss.fondo_destino_id in fondos_aportaciones:
-            _entra(ss.fondo_destino_id, importe, importe, ss.fondo.nombre, ss.nombre, 'movimiento')
+            _entra(ss.fondo_destino_id, importe, importe, ss.fondo.nombre, ss.nombre, 'movimiento',
+                   ss.para_ahorro)
 
         transferencias_cascada.append({
             'subsobre_id': ss.id,
@@ -888,11 +905,15 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
     for fid, fa in fondos_aportaciones.items():
         fa['total_aportacion_neta'] = fa['total_aportacion_base'] - fa['total_cascada_saliente']
         fa['queda'] = fa['total_aportacion_neta'] - fa['gastos_cubiertos']
+        # Lo ahorrado que se queda aquí: lo que solo pasa de largo se cuenta
+        # donde acaba, y lo que al final se gasta no se ha ahorrado.
+        fa['ahorro_marcado'] = max(min(
+            fa['entra_ahorro'] - fa['sale_ahorro'], fa['queda'] - fa['ingreso_aparte']), Decimal('0'))
 
     # =========================================================
-    # PASO 5: Categorización por tipo_fondo
+    # PASO 5: Ahorro, inversión y lo que queda libre
     # =========================================================
-    total_ahorro = Decimal('0')
+    total_ahorro = sum((r['importe'] for r in ahorro_reservas), Decimal('0'))
     total_inversion = Decimal('0')
     total_gastos_cubiertos = Decimal('0')
     libre_comun = Decimal('0')
@@ -902,27 +923,21 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         # Lo que no se reparte no cuenta como movido a ningún sitio.
         neta = fa['total_aportacion_neta'] - fa['ingreso_aparte']
 
-        if tipo == 'ahorro':
-            total_ahorro += neta
-            fa['destino_tipo'] = 'ahorro'
-        elif tipo == 'inversion':
+        if tipo == 'inversion':
             total_inversion += neta
-            fa['destino_tipo'] = 'inversión'
-        elif tipo == 'comun':
+        else:
+            marcado = fa['ahorro_marcado']
+            total_ahorro += marcado
             cubiertos = fa['gastos_cubiertos']
             total_gastos_cubiertos += cubiertos
             resto = neta - cubiertos
             if fid in duenio_de:
                 # Lo que queda en la cuenta de alguien ya cuenta como su libre;
                 # solo falta lo que apartó allí con una regla.
-                libre_comun += datos_miembros[duenio_de[fid]]['apartado']
+                libre_comun += datos_miembros[duenio_de[fid]]['apartado'] - marcado
             else:
-                libre_comun += max(resto, Decimal('0'))
+                libre_comun += max(resto, Decimal('0')) - marcado
             fa['libre_fondo'] = fa['queda']
-            fa['destino_tipo'] = 'gastos'
-        else:
-            total_ahorro += neta
-            fa['destino_tipo'] = 'ahorro'
 
     # =========================================================
     # PASO 6: KPIs
@@ -983,9 +998,11 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
                 'destino': ap['fondo'].nombre if ap['fondo'] else ap['regla'].nombre,
                 'cuenta': (ap['fondo'].cuenta_asociada or '') if ap['fondo'] else '',
                 'color': ap['fondo'].color if ap['fondo'] else ap['regla'].color,
-                'importe': Decimal('0'), 'conceptos': [],
+                'importe': Decimal('0'), 'ahorro': Decimal('0'), 'conceptos': [],
             })
             t['importe'] += ap['importe_base']
+            if ap['regla'].para_ahorro:
+                t['ahorro'] += ap['importe_base']
             t['conceptos'].append(ap['regla'].nombre)
         dm['transferencias'] = list(por_destino.values())
 
@@ -1008,6 +1025,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'fondo_id': r.fondo_id, 'fondo': r.fondo,
         'usuario_id': r.usuario_id, 'usuario': r.usuario,
         'solo_mes': r.solo_mes, 'get_solo_mes_display': r.get_solo_mes_display() if r.solo_mes else '',
+        'para_ahorro': r.para_ahorro,
         'este_mes': movido.get(r.id, []), 'aplica_este_mes': True,
     } for r in reglas]
 
@@ -1057,6 +1075,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'total_gastos_cubiertos': total_gastos_cubiertos,
 
         'total_ahorro': total_ahorro,
+        'ahorro_reservas': ahorro_reservas,
         'total_inversion': total_inversion,
         'libre_personal': libre_personal,
         'libre_comun': libre_comun,

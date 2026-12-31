@@ -1,0 +1,6 @@
+{% load custom_filters %}<li class="ah-fila">
+    <span class="ah-punto ah-c-{{ x.clase }}"{% if x.color %} style="--c:{{ x.color }};"{% endif %}></span>
+    <span class="ah-nombre">{{ x.nombre }}{% if x.clase == 'inversion' %} <em class="ah-tag">inversión</em>{% elif x.clase == 'colchon' %} <em class="ah-tag">se queda en la cuenta</em>{% elif x.clase == 'aparte' %} <a class="ah-tag ah-tag-aparte" href="#paso-aparte">no se reparte</a>{% endif %}</span>
+    <span class="ah-pct numero">{{ x.pct_ingreso|floatformat:1 }} %</span>
+    <span class="ah-importe numero">{{ x.importe|euro:2 }}</span>
+</li>
