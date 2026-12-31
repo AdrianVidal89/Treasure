@@ -226,7 +226,7 @@ class ConsultasPorPantallaTests(BaseHogar):
             f = self.nomina()
             AjusteIngresoMensual.objects.create(fuente=f, mes=1, importe_real=Decimal('2100'), **{'año': self.anio})
             PartidaGasto.objects.create(hogar=self.hogar, categoria=cat, nombre=f'G{n}-{i}', importe=Decimal('10'))
-            fondo = FondoFamiliar.objects.create(hogar=self.hogar, nombre=f'F{n}-{i}', tipo_fondo='ahorro')
+            fondo = FondoFamiliar.objects.create(hogar=self.hogar, nombre=f'F{n}-{i}', producto='deposito')
             for mes in (1, 2, 3):
                 SaldoRealFondo.objects.create(fondo=fondo, saldo=100, mes=mes, **{'año': self.anio - 1})
 

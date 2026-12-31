@@ -47,7 +47,7 @@
             <a class="pt-mes" href="/finanzas/distribucion/">
                 <span class="pt-mes-lbl">{% if ah.en_numeros_rojos %}Este mes falta{% else %}Este mes se suma{% endif %}</span>
                 <span class="pt-mes-val numero{% if ah.en_numeros_rojos %} neg{% endif %}">{% if not ah.en_numeros_rojos %}+{% endif %}{{ ah.ahorro|euro:0 }}</span>
-                <span class="pt-mes-sub">ahorráis el {{ ah.tasa|floatformat:0 }} % de lo que entra →</span>
+                <span class="pt-mes-sub">{% if ah.apartado %}{{ ah.apartado|euro:0 }} a ahorro · {% endif %}no se gasta el {{ ah.tasa|floatformat:0 }} % →</span>
             </a>
             {% endif %}
         </div>
@@ -118,7 +118,7 @@
         </div>
 
         <div class="cc-ahorro">
-            <div class="cc-ahorro-lbl">Ahorro esperado</div>
+            <div class="cc-ahorro-lbl">Lo que debería sobrar</div>
             <div class="cc-ahorro-val {% if ahorro.mensual < 0 %}neg{% endif %}">{{ ahorro.mensual|euro:0 }}<small>/mes</small></div>
             <div class="cc-ahorro-anual">
                 <span class="cc-ahorro-anual-lbl">Al año</span>

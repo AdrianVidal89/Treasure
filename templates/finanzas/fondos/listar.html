@@ -21,8 +21,15 @@
     <div class="cifra destacada">
         <span class="cifra-lbl">Dinero disponible</span>
         <span class="cifra-val">{{ liquidez_fondos|euro:0 }}</span>
-        <span class="cifra-sub">cuentas, sobres y depósitos · {{ saldos_mes }}</span>
+        <span class="cifra-sub">cuentas, efectivo y depósitos · {{ saldos_mes }}</span>
     </div>
+    {% if invertido_fondos %}
+    <div class="cifra">
+        <span class="cifra-lbl">Invertido</span>
+        <span class="cifra-val">{{ invertido_fondos|euro:0 }}</span>
+        <span class="cifra-sub">carteras, fondos y acciones · {{ saldos_mes }}</span>
+    </div>
+    {% endif %}
     <div class="cifra">
         <span class="cifra-lbl">Gastos sin fondo</span>
         <span class="cifra-val{% if total_sin_asignar %} neg{% endif %}">{{ total_sin_asignar|euro:0 }}</span>
@@ -51,12 +58,14 @@
 
 <!-- ===== FONDOS ===== -->
 <div class="fondos-grid">
-{% for fd in fondos_data %}
+{% for fd in fondos_data %}{% ifchanged fd.invertido %}<h2 class="fondos-grupo">{% if fd.invertido %}Inversión{% else %}Cuentas{% endif %}</h2>{% endifchanged %}
 <div class="fondo-card glass-panel" style="--fc: {{ fd.fondo.color }};">
     <div class="fondo-card-head">
         <span class="fondo-card-nombre">{{ fd.fondo.nombre }}</span>
         <div class="fondo-card-acciones">
-            <button onclick="editarFondo({{ fd.fondo.id }},'{{ fd.fondo.nombre|escapejs }}','{{ fd.fondo.tipo_fondo }}','{{ fd.fondo.color }}','{{ fd.fondo.cuenta_asociada|escapejs }}','{{ fd.fondo.propietario_id|default_if_none:"" }}')"
+            <button onclick="editarFondo(this)" data-id="{{ fd.fondo.id|unlocalize }}" data-color="{{ fd.fondo.color }}"
+                    data-nombre="{{ fd.fondo.nombre }}" data-cuenta_asociada="{{ fd.fondo.cuenta_asociada }}" data-producto="{{ fd.fondo.producto }}" data-propietario_id="{{ fd.fondo.propietario_id|default_if_none:''|unlocalize }}"
+                    data-interes="{{ fd.fondo.interes|default_if_none:''|unlocalize }}" data-comision="{{ fd.fondo.comision|default_if_none:''|unlocalize }}" data-vencimiento="{{ fd.fondo.vencimiento|date:'Y-m-d' }}" data-isin="{{ fd.fondo.isin }}" data-riesgo="{{ fd.fondo.riesgo|default_if_none:'' }}" data-notas="{{ fd.fondo.notas }}"
                     class="r-btn" title="Editar fondo"><svg class="icon"><use href="#i-edit"/></svg></button>
             <form method="post" action="{% url 'finanzas:eliminar_fondo' fd.fondo.id %}" style="margin:0;">{% csrf_token %}
                 <button type="submit" class="r-btn" title="Eliminar fondo" onclick="return confirm('¿Eliminar el fondo {{ fd.fondo.nombre|escapejs }}?')"><svg class="icon"><use href="#i-trash"/></svg></button>
@@ -70,14 +79,20 @@
     </div>
     {% endif %}
     <div class="fondo-card-meta">
-        {% if fd.fondo.recibe_nomina %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fd.fondo.titular_nombre }}{% if fd.cobran %} y {{ fd.cobran }}{% endif %}</span>{% elif fd.cobran %}<span class="tag-tipo tag-cobra">Aquí cobra{% if ' y ' in fd.cobran %}n{% endif %} {{ fd.cobran }}</span>{% else %}<span class="tag-tipo tag-{{ fd.fondo.tipo_fondo }}">{{ fd.fondo.get_tipo_fondo_display }}</span>{% endif %}
+        {% if fd.fondo.recibe_nomina %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fd.fondo.titular_nombre }}{% if fd.cobran %} y {{ fd.cobran }}{% endif %}</span>{% elif fd.cobran %}<span class="tag-tipo tag-cobra">Aquí cobra{% if ' y ' in fd.cobran %}n{% endif %} {{ fd.cobran }}</span>{% else %}<span class="tag-tipo tag-{{ fd.fondo.tipo_fondo }}">{{ fd.fondo.producto_nombre }}</span>{% endif %}
         <span title="Titular del fondo (Informe Hacienda)">· {{ fd.fondo.titular_nombre }}</span>
         {% if fd.fondo.cuenta_asociada %}<span>· {{ fd.fondo.cuenta_asociada }}</span>{% endif %}
+        {% if fd.fondo.interes is not None %}<span>· {{ fd.fondo.interes|floatformat:"-3" }} % anual</span>{% endif %}
+        {% if fd.fondo.vencimiento %}<span>· vence el {{ fd.fondo.vencimiento|date:"d/m/Y" }}</span>{% endif %}
+        {% if fd.fondo.comision is not None %}<span>· comisión {{ fd.fondo.comision|floatformat:"-3" }} %</span>{% endif %}
+        {% if fd.fondo.riesgo %}<span>· riesgo {{ fd.fondo.riesgo }} de 7</span>{% endif %}
+        {% if fd.fondo.isin %}<span>· {{ fd.fondo.isin }}</span>{% endif %}
     </div>
+    {% if fd.fondo.notas %}<p class="fondo-notas">{{ fd.fondo.notas }}</p>{% endif %}
 
-    <!-- Gastos que cubre este fondo. Solo los fondos comunes pagan gastos del
-         hogar: es lo que aplica el motor de distribución. -->
-    {% if fd.fondo.tipo_fondo == 'comun' %}
+    <!-- Gastos que paga. De un depósito o una inversión no salen recibos, pero
+         si ya tuviera alguno asociado se enseña para poder quitarlo. -->
+    {% if fd.fondo.puede_pagar or fd.gastos %}
     {% if fd.gastos %}
     <div class="fondo-gastos">
         <details{% if fd.gastos|length <= 8 %} open{% endif %}>
@@ -140,7 +155,7 @@
             </span>
         </div>
         <div class="fondo-card-meta">
-            <span class="tag-tipo tag-ahorro">Depósito</span>
+            <span class="tag-tipo tag-comun">Depósito</span>
             <span>· {{ dep.obj.deposito_tipo_interes|default:"0"|floatformat:"-3" }}% anual</span>
             <span>· aportado {{ dep.aportado|euro:2 }}</span>
         </div>
@@ -166,19 +181,24 @@
         <h2 id="modal-fondo-titulo">Nuevo fondo</h2>
         <form method="post" id="form-fondo" action="{% url 'finanzas:crear_fondo' %}">
             {% csrf_token %}
-            <div class="fg"><label>Nombre</label><input type="text" name="nombre" id="fondo-nombre" required></div>
-            <div class="fg"><label>Cuenta bancaria (opcional)</label><input type="text" name="cuenta_asociada" id="fondo-cuenta"></div>
+            <div class="fg"><label for="fondo-nombre">Nombre</label><input type="text" name="nombre" id="fondo-nombre" maxlength="100" required></div>
+            <div class="fg"><label for="fondo-cuenta_asociada">Entidad (opcional)</label><input type="text" name="cuenta_asociada" id="fondo-cuenta_asociada" maxlength="150" placeholder="Ej: Kutxabank"></div>
             <div class="fg">
-                <label>Tipo</label>
-                <select name="tipo_fondo" id="fondo-tipo">
-                    <option value="comun">Fondo común del hogar</option>
-                    <option value="ahorro">Ahorro</option>
-                    <option value="inversion">Inversión</option>
-                </select>
+                <label for="fondo-producto">Qué es</label>
+                <select name="producto" id="fondo-producto">{% include "finanzas/fondos/_productos.html" %}</select>
+                <div class="fg-hint">Si un dinero es ahorro se dice en <a href="{% url 'finanzas:vista_distribucion' %}#paso-reparte">Distribución</a>, en cada envío.</div>
             </div>
+            <div class="fondo-detalles">
+                <div class="fg" data-detalle="interes"><label for="fondo-interes">Interés anual (%)</label><input type="number" name="interes" id="fondo-interes" step="0.001" min="0" max="100" inputmode="decimal"></div>
+                <div class="fg" data-detalle="vencimiento"><label for="fondo-vencimiento">Vence el</label><input type="date" name="vencimiento" id="fondo-vencimiento"></div>
+                <div class="fg" data-detalle="comision"><label for="fondo-comision">Comisión anual (%)</label><input type="number" name="comision" id="fondo-comision" step="0.001" min="0" max="100" inputmode="decimal"></div>
+                <div class="fg" data-detalle="riesgo"><label for="fondo-riesgo">Riesgo (1 a 7)</label><input type="number" name="riesgo" id="fondo-riesgo" min="1" max="7" step="1" inputmode="numeric"></div>
+                <div class="fg" data-detalle="isin"><label for="fondo-isin">ISIN o ticker</label><input type="text" name="isin" id="fondo-isin" maxlength="20" autocapitalize="characters"></div>
+            </div>
+            <div class="fg"><label for="fondo-notas">Notas (opcional)</label><input type="text" name="notas" id="fondo-notas" maxlength="300"></div>
             <div class="fg">
                 <label>Propietario</label>
-                <select name="propietario_id" id="fondo-propietario">
+                <select name="propietario_id" id="fondo-propietario_id">
                     <option value="">Compartido (hogar)</option>
                     {% for m in miembros %}
                     <option value="{{ m.user.id }}">{{ m.user.first_name|default:m.user.username }}</option>
@@ -260,6 +280,10 @@
 
 .fondos-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap:16px; }
 
+.fondos-grupo { grid-column:1 / -1; margin:6px 0 -4px; font-size:0.95rem; }
+.fondo-notas { margin:8px 0 0; font-size:0.78rem; color:var(--muted); line-height:1.5; overflow-wrap:anywhere; }
+.fondo-detalles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0 12px; }
+.fondo-detalles [hidden] { display:none; }
 .fondo-card { border-left:4px solid var(--fc); padding:18px 20px; }
 /* Nombre y acciones SIEMPRE en la misma fila; los datos del fondo van debajo,
    a lo ancho: si comparten fila, una cuenta larga empuja los botones. */
@@ -314,16 +338,15 @@
 
 .tag-tipo { font-size:0.68rem; padding:2px 8px; border-radius:20px; border:1px solid var(--border-strong); }
 .tag-comun { color:var(--success); border-color:color-mix(in srgb, var(--success) 40%, transparent); }
-.tag-ahorro { color:var(--info); border-color:color-mix(in srgb, var(--info) 40%, transparent); }
 .tag-inversion { color:var(--primary-color); border-color:color-mix(in srgb, var(--primary-color) 40%, transparent); }
 
 /* Modales */
-.modal-overlay { display:none; position:fixed; inset:0; background:var(--velo); z-index:200; align-items:center; justify-content:center; padding:20px; }
+.modal-overlay { display:none; position:fixed; inset:0; background:var(--velo); z-index:2000; align-items:center; justify-content:center; padding:20px; }
 .modal-box { background:var(--surface); border-radius:16px; padding:26px; width:100%; max-width:520px; max-height:88vh; overflow-y:auto; }
 .modal-box h2 { margin:0 0 16px; font-size:1.1rem; }
 .fg { margin-bottom:14px; }
 .fg label { display:block; font-size:0.75rem; font-weight:600; color:var(--muted); margin-bottom:5px; }
-.fg input[type=text], .fg input[type=number], .fg select {
+.fg input[type=text], .fg input[type=number], .fg input[type=date], .fg select {
     width:100%; padding:10px 12px; border-radius:8px; box-sizing:border-box;
     background:var(--input-bg); border:1px solid var(--border-strong); color:var(--text-color); font-size:0.9rem;
 }
@@ -339,6 +362,7 @@
 .gasto-check-sub { color:var(--muted); font-size:0.75rem; }
 </style>
 
+{{ detalles_producto|json_script:"detalles-producto" }}
 <script>
 function abrir(id){ document.getElementById(id).style.display='flex'; }
 function cerrar(id){ document.getElementById(id).style.display='none'; }
@@ -365,24 +389,32 @@ function abrirModalFondo(){
     document.getElementById('modal-fondo-titulo').textContent='Nuevo fondo';
     document.getElementById('btn-fondo-submit').textContent='Crear fondo';
     document.getElementById('form-fondo').action="{% url 'finanzas:crear_fondo' %}";
-    document.getElementById('fondo-nombre').value='';
-    document.getElementById('fondo-cuenta').value='';
-    document.getElementById('fondo-tipo').value='comun';
-    document.getElementById('fondo-propietario').value='';
-    selCByVal('fondo','#2f6fe0');
-    abrir('modal-fondo');
+    rellenarFondo({producto:'cuenta', color:'#2f6fe0'});
 }
-function editarFondo(id,nombre,tipo,color,cuenta,propietarioId){
+function editarFondo(b){
     document.getElementById('modal-fondo-titulo').textContent='Editar fondo';
     document.getElementById('btn-fondo-submit').textContent='Guardar';
-    document.getElementById('form-fondo').action='/finanzas/fondos/'+id+'/editar/';
-    document.getElementById('fondo-nombre').value=nombre;
-    document.getElementById('fondo-cuenta').value=cuenta;
-    document.getElementById('fondo-tipo').value=tipo;
-    document.getElementById('fondo-propietario').value=propietarioId||'';
-    selCByVal('fondo',color);
+    document.getElementById('form-fondo').action='/finanzas/fondos/'+b.dataset.id+'/editar/';
+    rellenarFondo(b.dataset);
+}
+function rellenarFondo(d){
+    ['nombre','cuenta_asociada','producto','propietario_id','interes','vencimiento','comision','riesgo','isin','notas'].forEach(function(c){
+        document.getElementById('fondo-'+c).value=d[c]||'';
+    });
+    selCByVal('fondo',d.color);
+    ajustarDetalles();
     abrir('modal-fondo');
 }
+/* Cada producto enseña solo sus detalles. Los escondidos no se mandan. */
+var DETALLES=JSON.parse(document.getElementById('detalles-producto').textContent);
+function ajustarDetalles(){
+    var p=document.getElementById('fondo-producto').value;
+    document.querySelectorAll('[data-detalle]').forEach(function(el){
+        el.hidden=DETALLES[el.dataset.detalle].indexOf(p)===-1;
+        el.querySelector('input').disabled=el.hidden;
+    });
+}
+document.getElementById('fondo-producto').addEventListener('change', ajustarDetalles);
 
 function abrirAsignarGastos(btn){
     var id=btn.dataset.id, autos=0, otros=0, libres=0, suyos=0;

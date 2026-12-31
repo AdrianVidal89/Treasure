@@ -10,6 +10,7 @@ gastos"), que es la dirección que eligió el usuario: un gasto lo paga un fondo
 y es el fondo el que se mira para saber si le llega.
 """
 
+import datetime
 from decimal import Decimal
 
 from django.contrib import messages
@@ -17,7 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.shortcuts import render, redirect, get_object_or_404
 
-from .models import FondoFamiliar, PartidaGasto, Inversion
+from .models import FondoFamiliar, PartidaGasto, Inversion, PRODUCTO_CHOICES
 from .colores import color_valido
 
 
@@ -39,6 +40,53 @@ def _propietario_de_post(request, hogar):
         (m.user for m in hogar.miembros.select_related('user').all() if str(m.user_id) == pid),
         None,
     )
+
+
+def producto_valido(valor):
+    """El producto del formulario, o cuenta corriente si no es ninguno."""
+    return valor if valor in {p for _, grupo in PRODUCTO_CHOICES for p, _ in grupo} else 'cuenta'
+
+
+# Qué detalles tiene cada producto. El formulario solo enseña los suyos y al
+# guardar se vacían los demás: un depósito no se queda con la comisión de la
+# cartera que fue antes.
+DETALLES = {
+    'interes': ('remunerada', 'deposito'),
+    'vencimiento': ('deposito',),
+    'comision': ('cartera_gestionada', 'gestion_activa', 'indexado', 'etf', 'cuenta_activos', 'otra_inversion'),
+    'riesgo': ('cartera_gestionada', 'gestion_activa', 'indexado', 'etf', 'otra_inversion'),
+    'isin': ('gestion_activa', 'indexado', 'etf', 'acciones', 'otra_inversion'),
+}
+
+
+def _detalles_de_post(request, producto):
+    """Los detalles del producto. ValueError, con el aviso, si alguno no vale."""
+    datos = {}
+    for campo, productos in DETALLES.items():
+        crudo = (request.POST.get(campo) or '').strip() if producto in productos else ''
+        if campo == 'isin':
+            datos[campo] = crudo.upper()[:20]
+        elif not crudo:
+            datos[campo] = None
+        elif campo == 'vencimiento':
+            try:
+                datos[campo] = datetime.date.fromisoformat(crudo)
+            except ValueError:
+                raise ValueError('La fecha de vencimiento no es válida.')
+        elif campo == 'riesgo':
+            if crudo not in set('1234567'):
+                raise ValueError('El riesgo va de 1 a 7.')
+            datos[campo] = int(crudo)
+        else:
+            try:
+                numero = Decimal(crudo.replace(',', '.'))
+            except ArithmeticError:
+                numero = Decimal('NaN')
+            if not numero.is_finite() or not 0 <= numero <= 100:
+                raise ValueError('Los porcentajes tienen que estar entre 0 y 100.')
+            datos[campo] = numero
+    datos['notas'] = (request.POST.get('notas') or '').strip()[:300]
+    return datos
 
 
 def _gastos_con_cuenta(hogar, fondos):
@@ -99,10 +147,10 @@ def listar_fondos(request):
     _mes_saldos = _ultimo_mes_con_saldos(hogar, _hoy.year + (_hoy.month == 12), (_hoy.month % 12) + 1)
     saldo_de = {}
     if _mes_saldos:
-        celdas, _, liquidez_fondos, _ = celdas_del_mes(hogar, *_mes_saldos, fondos=fondos)
+        celdas, _, liquidez_fondos, patrimonio_fondos = celdas_del_mes(hogar, *_mes_saldos, fondos=fondos)
         saldo_de = {c['fondo'].id: c for c in celdas}
     else:
-        liquidez_fondos = None
+        liquidez_fondos = patrimonio_fondos = None
     fondos_data = []
     for f in fondos:
         cubiertos = gastos_por_fondo.get(f.id, [])
@@ -111,6 +159,7 @@ def listar_fondos(request):
             'saldo': celda.get('saldo_valor'),
             'saldo_viejo': celda.get('arrastrado_de', ''),
             'fondo': f,
+            'invertido': f.tipo_fondo == 'inversion',
             'cobran': ' y '.join(u.first_name or u.username for u in f.cobran.all()),
             'gastos': cubiertos,
             'total_gastos': sum((g.importe_mensual for g in cubiertos), Decimal('0')),
@@ -118,7 +167,7 @@ def listar_fondos(request):
 
     # Primero donde cobra cada uno, luego las cuentas que pagan gastos y al
     # final las que solo guardan dinero. Dentro de cada grupo, el orden de siempre.
-    fondos_data.sort(key=lambda x: (not (x['fondo'].recibe_nomina or x['cobran']), not x['gastos']))
+    fondos_data.sort(key=lambda x: (x['invertido'], not (x['fondo'].recibe_nomina or x['cobran']), not x['gastos']))
 
     sin_asignar = [g for g in gastos if not g.paga_id and not g.responsable_id]
     # Los personales de quien no tiene marcada la cuenta donde cobra: salen de
@@ -143,7 +192,9 @@ def listar_fondos(request):
         'fondos_data': fondos_data,
         'gastos': gastos,
         'personales_sin_cuenta': personales_sin_cuenta,
-        'cuentas_de_pago': [f for f in fondos if f.tipo_fondo == 'comun'],
+        'cuentas_de_pago': [f for f in fondos if f.puede_pagar],
+        'productos': PRODUCTO_CHOICES,
+        'detalles_producto': DETALLES,
         'gastos_sin_asignar': sin_asignar,
         'total_sin_asignar': sum((g.importe_mensual for g in sin_asignar), Decimal('0')),
         'miembros': hogar.miembros.select_related('user').all(),
@@ -151,6 +202,7 @@ def listar_fondos(request):
         'depositos_total': depositos_total,
         'saldos_mes': (_MESES[_mes_saldos[1]] + ' ' + str(_mes_saldos[0])) if _mes_saldos else '',
         'liquidez_fondos': liquidez_fondos,
+        'invertido_fondos': patrimonio_fondos - liquidez_fondos if liquidez_fondos is not None else None,
     })
 
 
@@ -162,7 +214,12 @@ def crear_fondo(request):
 
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '').strip()
-        tipo_fondo = request.POST.get('tipo_fondo', 'comun')
+        producto = producto_valido(request.POST.get('producto'))
+        try:
+            detalles = _detalles_de_post(request, producto)
+        except ValueError as e:
+            messages.error(request, str(e))
+            return redirect('finanzas:listar_fondos')
         color = color_valido(request.POST.get('color'))
         cuenta = request.POST.get('cuenta_asociada', '').strip()
         propietario = _propietario_de_post(request, hogar)
@@ -174,7 +231,8 @@ def crear_fondo(request):
             FondoFamiliar.objects.get_or_create(
                 hogar=hogar, nombre=nombre,
                 defaults={
-                    'tipo_fondo': tipo_fondo,
+                    'producto': producto,
+                    **detalles,
                     'color': color,
                     'cuenta_asociada': cuenta,
                     'propietario': propietario,
@@ -196,7 +254,12 @@ def editar_fondo(request, fondo_id):
 
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '').strip()
-        tipo_fondo = request.POST.get('tipo_fondo', 'comun')
+        producto = producto_valido(request.POST.get('producto'))
+        try:
+            detalles = _detalles_de_post(request, producto)
+        except ValueError as e:
+            messages.error(request, str(e))
+            return redirect('finanzas:listar_fondos')
         color = color_valido(request.POST.get('color'))
         cuenta = request.POST.get('cuenta_asociada', '').strip()
 
@@ -204,12 +267,14 @@ def editar_fondo(request, fondo_id):
             messages.error(request, "El nombre es obligatorio.")
         else:
             fondo.nombre = nombre
-            fondo.tipo_fondo = tipo_fondo
+            fondo.producto = producto
+            for campo, valor in detalles.items():
+                setattr(fondo, campo, valor)
             fondo.color = color
             fondo.cuenta_asociada = cuenta
             anterior = fondo.propietario_id
             fondo.propietario = _propietario_de_post(request, hogar)
-            if tipo_fondo != 'comun' or fondo.propietario_id != anterior:
+            if not fondo.puede_pagar or fondo.propietario_id != anterior:
                 # Deja de ser la cuenta donde cobraba quien la tenía.
                 fondo.recibe_nomina = False
             fondo.save()

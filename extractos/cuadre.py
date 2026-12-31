@@ -191,7 +191,7 @@ def _lado_evolucion(hogar, anio, mes):
         filas.append({
             'fondo': c['fondo'],
             'nombre': c['fondo'].nombre,
-            'liquido': c['fondo'].tipo_fondo in ('comun', 'ahorro'),
+            'liquido': c['fondo'].tipo_fondo == 'comun',
             'antes': antes,
             'ahora': ahora,
             'delta': ahora - antes,

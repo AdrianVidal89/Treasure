@@ -39,11 +39,12 @@ def mapa_del_dinero(datos):
         if origen != destino:
             enlaces[origen, destino] = enlaces.get((origen, destino), _CERO) + importe
 
-    def transfiere(origen, destino, importe, quien, color, concepto):
+    def transfiere(origen, destino, importe, quien, color, concepto, ahorro):
         t = transferencias.setdefault((origen, destino), {
             'origen': origen, 'destino': destino, 'quien': quien, 'color': color,
-            'importe': _CERO, 'conceptos': []})
+            'importe': _CERO, 'ahorro': _CERO, 'conceptos': []})
         t['importe'] += importe
+        t['ahorro'] += ahorro
         if concepto and concepto not in t['conceptos']:
             t['conceptos'].append(concepto)
 
@@ -64,7 +65,8 @@ def mapa_del_dinero(datos):
             for t in dm.get('transferencias') or []:
                 if t['destino'] in id_de:
                     une(nodo, f"c{id_de[t['destino']]}", t['importe'])
-                transfiere(nombre, t['destino'], t['importe'], '', color_usuario(uid), '')
+                transfiere(nombre, t['destino'], t['importe'], '', color_usuario(uid), '',
+                           t.get('ahorro') or _CERO)
 
     for fa in fas:
         fondo = fa['fondo']
@@ -76,7 +78,8 @@ def mapa_del_dinero(datos):
             if x['destino'] in id_de:
                 une(nodo, f"c{id_de[x['destino']]}", x['importe'])
                 transfiere(fondo.nombre, x['destino'], x['importe'], fa.get('cobra') or '',
-                           fondo.color, x.get('concepto', ''))
+                           fondo.color, x.get('concepto', ''),
+                           x['importe'] if x.get('ahorro') else _CERO)
         if fa['total_aportacion_base'] or fa['gastos_cubiertos'] or fa['total_cascada_saliente']:
             nodos.append({
                 'id': nodo, 'tipo': 'cuenta', 'nombre': fondo.nombre, 'color': fondo.color,
@@ -127,7 +130,7 @@ def _avisos(datos, enlaces):
         aguas_abajo = manda_a(f"c{fa['fondo'].id}")
         # Solo una cuenta corriente a la que le sobre bastante: mandar desde
         # una hucha o desde donde cobra alguien es decisión suya.
-        puede = [o for o in fas if o['fondo'].tipo_fondo == 'comun' and not o.get('cobra_uid')
+        puede = [o for o in fas if getattr(o['fondo'], 'puede_pagar', o['fondo'].tipo_fondo == 'comun') and not o.get('cobra_uid')
                  and o['queda'] - (o.get('ingreso_aparte') or _CERO) >= falta
                  and f"c{o['fondo'].id}" not in aguas_abajo]
         avisos.append({

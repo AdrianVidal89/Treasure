@@ -532,7 +532,7 @@ class DepositoVinculadoAFondoTests(TestCase):
     def test_deposito_vinculado_no_duplica_y_manda_sobre_el_saldo_manual(self):
         from .models import FondoFamiliar, SaldoRealFondo
 
-        fondo = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Depósito Revolut', tipo_fondo='ahorro')
+        fondo = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Depósito Revolut', producto='deposito')
         # Saldo manual antiguo que debe quedar ignorado
         SaldoRealFondo.objects.create(fondo=fondo, año=self.year, mes=1, saldo=Decimal('999'))
         dep = Inversion.objects.create(
@@ -602,7 +602,7 @@ class FondoPropietarioTests(TestCase):
         from .models import FondoFamiliar
         from .informe_hacienda import calcular_informe_depositos
         fondo = FondoFamiliar.objects.create(
-            hogar=self.hogar, nombre='Depósito Irene', tipo_fondo='ahorro', propietario=self.irene)
+            hogar=self.hogar, nombre='Depósito Irene', producto='deposito', propietario=self.irene)
         self._deposito(fondo=fondo)
         informe = calcular_informe_depositos(self.hogar, self.year)
         self.assertEqual(len(informe['depositos']), 1)
@@ -619,7 +619,7 @@ class FondoPropietarioTests(TestCase):
     def test_guardar_propietario_desde_la_vista(self):
         from .models import FondoFamiliar
         self.client.post(reverse('finanzas:crear_fondo'), {
-            'nombre': 'Ahorro Irene', 'tipo_fondo': 'ahorro',
+            'nombre': 'Ahorro Irene', 'producto': 'deposito',
             'color': '#2d6a4f', 'cuenta_asociada': '', 'propietario_id': str(self.irene.id),
         })
         fondo = FondoFamiliar.objects.get(hogar=self.hogar, nombre='Ahorro Irene')
@@ -627,7 +627,7 @@ class FondoPropietarioTests(TestCase):
 
         # Y se puede volver a dejar compartido
         self.client.post(reverse('finanzas:editar_fondo', args=[fondo.id]), {
-            'nombre': 'Ahorro Irene', 'tipo_fondo': 'ahorro',
+            'nombre': 'Ahorro Irene', 'producto': 'deposito',
             'color': '#2d6a4f', 'cuenta_asociada': '', 'propietario_id': '',
         })
         fondo.refresh_from_db()
@@ -718,7 +718,7 @@ class EvolucionUsaSaldoRealTests(TestCase):
         perfil.save()
         self.hoy = datetime.date.today()
         self.fondo = FondoFamiliar.objects.create(
-            hogar=self.hogar, nombre='Depo Revolut', tipo_fondo='ahorro')
+            hogar=self.hogar, nombre='Depo Revolut', producto='deposito')
 
     def test_mes_en_curso_muestra_el_saldo_real_no_el_proyectado(self):
         dep = Inversion.objects.create(
@@ -1164,7 +1164,7 @@ class FondosEnGestionTests(TestCase):
         self.fondo = FondoFamiliar.objects.create(
             hogar=self.hogar, nombre='Cuenta Conjunta', tipo_fondo='comun')
         self.otro = FondoFamiliar.objects.create(
-            hogar=self.hogar, nombre='Ahorro', tipo_fondo='ahorro')
+            hogar=self.hogar, nombre='Ahorro', producto='deposito')
         cat = CategoriaGasto.objects.create(hogar=self.hogar, nombre='Hogar', tipo='fijo')
         self.gasto = PartidaGasto.objects.create(
             hogar=self.hogar, categoria=cat, nombre='Supermercados',
@@ -1215,14 +1215,14 @@ class FondosEnGestionTests(TestCase):
         from .models import FondoFamiliar
 
         resp = self.client.post(reverse('finanzas:crear_fondo'), {
-            'nombre': 'Emergencia', 'tipo_fondo': 'ahorro',
+            'nombre': 'Emergencia', 'producto': 'deposito',
             'color': 'var(--info)', 'cuenta_asociada': 'Revolut',
         })
         self.assertEqual(resp['Location'], reverse('finanzas:listar_fondos'))
         nuevo = FondoFamiliar.objects.get(hogar=self.hogar, nombre='Emergencia')
 
         resp = self.client.post(reverse('finanzas:editar_fondo', args=[nuevo.id]), {
-            'nombre': 'Emergencia', 'tipo_fondo': 'ahorro',
+            'nombre': 'Emergencia', 'producto': 'deposito',
             'color': 'var(--info)', 'cuenta_asociada': 'Kutxabank',
         })
         self.assertEqual(resp['Location'], reverse('finanzas:listar_fondos'))
@@ -4644,7 +4644,7 @@ class SaldoSinApuntarTests(TestCase):
         perfil.save()
         self.year = datetime.date.today().year - 1
         self.nomina = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Nómina', tipo_fondo='comun')
-        self.provision = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Provisión', tipo_fondo='ahorro')
+        self.provision = FondoFamiliar.objects.create(hogar=self.hogar, nombre='Provisión', producto='deposito')
         for mes, nomina in ((7, '1000'), (8, '1500'), (9, '2100')):
             SaldoRealFondo.objects.create(fondo=self.nomina, año=self.year, mes=mes, saldo=Decimal(nomina))
         # La provisión solo se apuntó en julio y en septiembre.
@@ -6038,7 +6038,7 @@ class ReglaCubrirFondoYRestoTests(TestCase):
         self.conjunta = FondoFamiliar.objects.create(
             hogar=self.hogar, nombre='Conjunta', tipo_fondo='comun')
         self.remunerada = FondoFamiliar.objects.create(
-            hogar=self.hogar, nombre='Remunerada', tipo_fondo='ahorro')
+            hogar=self.hogar, nombre='Remunerada', producto='deposito')
         inversion = FondoFamiliar.objects.create(
             hogar=self.hogar, nombre='Inversión', tipo_fondo='inversion')
 

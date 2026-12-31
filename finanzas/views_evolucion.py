@@ -7,8 +7,9 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 
-from .models import FondoFamiliar, SaldoRealFondo, IngresoRealMes
+from .models import FondoFamiliar, SaldoRealFondo, IngresoRealMes, PRODUCTO_CHOICES
 from .colores import color_valido
+from .views_fondos import producto_valido
 
 MESES_NOMBRES = [
     '', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
@@ -131,7 +132,7 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
                                 incluir_mercado=True, datos=None):
     """
     Devuelve (liquidez, patrimonio).
-    - Liquidez : fondos comun + ahorro (saldos manuales) + depósitos.
+    - Liquidez : cuentas (saldos manuales) + depósitos.
     - Patrimonio: liquidez + fondos inversion.
         · Saldo manual registrado tiene prioridad.
         · Si `incluir_mercado` y no hay saldo manual → valor_cartera (precio mercado real).
@@ -160,7 +161,7 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
         # depósito (abajo): ignoramos el saldo manual para no duplicar.
         if s.fondo_id in fondos_con_deposito:
             continue
-        if s.fondo.tipo_fondo in ('comun', 'ahorro'):
+        if s.fondo.tipo_fondo == 'comun':
             liquidez += s.saldo
             patrimonio += s.saldo
         elif s.fondo.tipo_fondo == 'inversion':
@@ -267,7 +268,7 @@ def celdas_del_mes(hogar, año, mes, fondos=None, depositos=None, saldos=None):
                 ) if arrastrado_de else '',
             })
         if valor:
-            if f.tipo_fondo in ('comun', 'ahorro'):
+            if f.tipo_fondo == 'comun':
                 liquidez_mes += valor
             patrimonio_mes += valor
 
@@ -360,6 +361,7 @@ def vista_evolucion(request):
     meses = evolucion.meses(hogar, lectura)
     prevision = evolucion.prever(hogar, lectura)
     return render(request, 'finanzas/evolucion/vista.html', {
+        'productos': PRODUCTO_CHOICES,
         'hogar': hogar,
         'profile': profile,
         'ventana': ventana,
@@ -480,7 +482,6 @@ def crear_fondo_evolucion(request):
 
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '').strip()
-        tipo_fondo = request.POST.get('tipo_fondo', 'ahorro')
         color = color_valido(request.POST.get('color'))
         cuenta = request.POST.get('cuenta_asociada', '').strip()
 
@@ -491,7 +492,7 @@ def crear_fondo_evolucion(request):
             FondoFamiliar.objects.get_or_create(
                 hogar=hogar, nombre=nombre,
                 defaults={
-                    'tipo_fondo': tipo_fondo,
+                    'producto': producto_valido(request.POST.get('producto')),
                     'color': color,
                     'cuenta_asociada': cuenta,
                     'orden': max_orden,

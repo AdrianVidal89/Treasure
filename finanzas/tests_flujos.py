@@ -32,7 +32,7 @@ class BaseFlujos(TestCase):
             return FondoFamiliar.objects.create(
                 hogar=self.hogar, nombre=nombre, **{'tipo_fondo': 'comun', **kw})
         # Creadas al revés a propósito: el orden lo pone el dinero, no el alta.
-        self.ahorro = fondo('Ahorro', tipo_fondo='ahorro')
+        self.ahorro = fondo('Ahorro', producto='deposito')
         self.provision = fondo('Provisión')
         self.conjunta = fondo('Conjunta')
         self.nomina = fondo('Nómina Irene', propietario=self.irene, recibe_nomina=True)
