@@ -188,7 +188,7 @@ entiende por qué: parecería que la pantalla se ha comido mil euros.
         La MISMA cifra que los gastos de la cabecera, con sus céntimos: esta
         tarjeta enseñaba su propia suma redondeada y parecía un tercer número.
         {% endcomment %}
-        <span class="ext-gasto-total">{{ panel.kpi_gasto_abs|euro }}</span>
+        <span class="ext-gasto-total">{{ panel.kpi_gasto_abs|euro }}</span>{% if panel.efectivo_sin_apuntar %}<span class="ext-gasto-nota" style="flex:1 0 100%;">incluye {{ panel.efectivo_sin_apuntar|euro:0 }} en efectivo sin apuntar, que no están en ningún bloque</span>{% endif %}
     </div>
 
     <div class="ext-gasto-grid">

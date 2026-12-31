@@ -14,6 +14,9 @@
         <span class="ext-hero-sub">
             {{ panel.kpi_ingresos|euro }} de ingresos − {{ panel.kpi_gasto_abs|euro }} de gastos
         </span>
+        {% if panel.efectivo_sin_apuntar %}
+        <span class="ext-hero-sub">{{ panel.efectivo_sin_apuntar|euro }} son efectivo sin apuntar</span>
+        {% endif %}
         {% if panel.reembolsado %}
         <span class="ext-hero-sub c-compartido">gastos ya sin los {{ panel.reembolsado|euro }} que te devolvieron</span>
         {% endif %}

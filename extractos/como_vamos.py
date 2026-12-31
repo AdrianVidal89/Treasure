@@ -36,7 +36,7 @@ def _fila(nombre, gastado, limite, transcurrido, **extra):
             'pct': pct, 'ancho': round(min(max(pct, 0), 100), 1), 'estado': estado, **extra}
 
 
-def construir(hogar, todos, anio, mes, bloques, declaradas, limite_bloque, limite_categoria, techos):
+def construir(hogar, todos, anio, mes, bloques, declaradas, limite_bloque, limite_categoria, techos, efectivo=None):
     hoy = date.today()
     dias = calendar.monthrange(anio, mes)[1]
     en_curso = (anio, mes) == (hoy.year, hoy.month)
@@ -66,12 +66,17 @@ def construir(hogar, todos, anio, mes, bloques, declaradas, limite_bloque, limit
     sueltos = por_tipo.get('sin', {}).get('medido', CERO)
     if sueltos > 0:
         filas.append(_fila('Sin categorizar', sueltos, CERO, transcurrido, categoria='sin'))
+    # El efectivo que falta por apuntar ya no está: sin restarlo, la cifra
+    # grande diría que queda un dinero que se ha gastado.
+    en_mano = efectivo['falta'] if efectivo else CERO
+    if en_mano:
+        filas.append(_fila('Efectivo sin apuntar', en_mano, CERO, transcurrido, efectivo=True))
     # Lo pasado primero, luego lo que no tiene límite y al final lo que va bien.
     orden = {'mal': 0, 'ojo': 1, 'sin': 2, 'bien': 3}
     filas.sort(key=lambda x: (orden[x['estado']], -x['exceso'], -x['pct'], -x['gastado']))
 
     limite = sum((limite_bloque.get(t, CERO) for t in DIA_A_DIA), CERO)
-    gastado = sueltos + sum((por_tipo[t]['medido'] for t in DIA_A_DIA if t in por_tipo), CERO)
+    gastado = sueltos + en_mano + sum((por_tipo[t]['medido'] for t in DIA_A_DIA if t in por_tipo), CERO)
     fijo = por_tipo.get('fijo', {})
     recibos = _fila('Recibos fijos', fijo.get('medido', CERO), limite_bloque.get('fijo'), 100)
     queda = limite - gastado - recibos['exceso']
@@ -84,7 +89,7 @@ def construir(hogar, todos, anio, mes, bloques, declaradas, limite_bloque, limit
         'por_semana': queda * 7 / quedan_dias if queda > 0 and quedan_dias > 7 else None,
         'filas': filas, 'recibos': recibos,
         'aparte': _aparte(hogar, todos, anio, mes),
-        'efectivo': _efectivo(hogar, todos, anio, mes),
+        'efectivo': efectivo,
         'cuentas': cuentas.estado(
             todos, FondoFamiliar.objects.filter(hogar=hogar, activo=True), min(fin, hoy)),
         'elegibles': [f for f in FondoFamiliar.objects.filter(hogar=hogar, activo=True, tipo_fondo='comun')
@@ -110,7 +115,7 @@ def _del_padre(m):
     return cache['etiquetas'] if 'etiquetas' in cache else m.dividido_de.etiquetas.all()
 
 
-def _efectivo(hogar, todos, anio, mes):
+def efectivo_sin_apuntar(hogar, todos, anio, mes):
     """El efectivo que se ha ido y no está apuntado, según los saldos de Evolución."""
     antes = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
     saldos = {}

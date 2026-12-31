@@ -966,7 +966,7 @@ def _gasto_acumulado_del_mes(movimientos, anio, mes):
     return acumulado
 
 
-def _ritmo_del_mes(todos, f, tope, prorrateado):
+def _ritmo_del_mes(todos, f, tope, prorrateado, sin_fecha=Decimal('0')):
     """Cómo va el mes día a día frente a cómo debería ir para acabar en el tope.
 
     La barra del presupuesto dice cuánto llevas y qué parte del mes ha pasado,
@@ -1045,6 +1045,8 @@ def _ritmo_del_mes(todos, f, tope, prorrateado):
     reparto = max(float(tope) - base, 0.0)
     esperado = [round(base + reparto * x, 2) for x in forma]
     llevado = [round(base + float(real[d]), 2) for d in range(dia_hoy + 1)]
+    # El efectivo sin apuntar no se sabe qué día se gastó: a día de hoy, ya no está.
+    llevado[-1] = round(llevado[-1] + float(sin_fecha), 2)
 
     proyeccion = None
     if en_curso and historial and dia_hoy < dias:
@@ -1383,8 +1385,15 @@ def _panel_context(hogar, todos, request, filtros=None, completo=False):
         return m.impacto_real if vista_de_mes else -m.importe_neto
 
     reales = [m for m in contables if not m.es_neutro]
+    # El efectivo que se ha ido y nadie ha apuntado también se ha gastado. No
+    # tiene categoría ni día, pero cuenta en el total del mes entero.
+    sin_filtrar = not (cat_sel != 'all' or bloque_sel or etiqueta_sel or activo_sel or busqueda)
+    a_sel, m_sel = _entero_o_none(anio_sel), _entero_o_none(mes_sel)
+    un_mes = a_sel is not None and m_sel is not None and 1 <= m_sel <= 12
+    efectivo = como_vamos.efectivo_sin_apuntar(hogar, todos, a_sel, m_sel) if un_mes and sin_filtrar else None
+    en_mano = efectivo['falta'] if efectivo else Decimal('0')
     ingresos = sum((m.importe for m in reales if m.cuenta_como_ingreso), Decimal('0'))
-    gastos = -sum((peso_de(m) for m in reales if m.cuenta_como_gasto), Decimal('0'))
+    gastos = -sum((peso_de(m) for m in reales if m.cuenta_como_gasto), Decimal('0')) - en_mano
     cubierto_reserva = sum(
         (m.cubierto_por_reserva for m in reales if m.cuenta_como_gasto), Decimal('0'),
     ) if vista_de_mes else Decimal('0')
@@ -1775,7 +1784,7 @@ def _panel_context(hogar, todos, request, filtros=None, completo=False):
         'pct_transcurrido': _pct_transcurrido(f, meses_periodo),
     }
     presupuesto_periodo['ritmo'] = _ritmo_del_mes(
-        todos, f, tope_periodo, prorrateo['total'],
+        todos, f, tope_periodo, prorrateo['total'], en_mano,
     ) if meses_periodo == 1 else None
 
     # --- Lo que explica el periodo (antes, la pestaña «Análisis») ---
@@ -1802,14 +1811,12 @@ def _panel_context(hogar, todos, request, filtros=None, completo=False):
     # Solo del mes entero y sin filtros: medir contra el presupuesto una parte
     # del gasto diría siempre que vas sobrado.
     como = None
-    if completo and vista_de_mes and anio_sel != 'all' and not (
-            cat_sel != 'all' or bloque_sel or etiqueta_sel or activo_sel or busqueda):
-        a, m_ = _entero_o_none(anio_sel), _entero_o_none(mes_sel)
-        if a and m_ and 1 <= m_ <= 12:
-            como = como_vamos.construir(
-                hogar, todos, a, m_, bloques, declaradas, limite_bloque, limite_categoria, techos_propios)
-            if como and not como['hay']:
-                como = None
+    if completo and un_mes and sin_filtrar:
+        como = como_vamos.construir(
+            hogar, todos, a_sel, m_sel, bloques, declaradas, limite_bloque, limite_categoria,
+            techos_propios, efectivo)
+        if como and not como['hay']:
+            como = None
 
     return {
         'grupos': grupos,
@@ -1881,6 +1888,7 @@ def _panel_context(hogar, todos, request, filtros=None, completo=False):
         'num_aparte': len(aparte),
         'total_aparte': sum((-m.importe_neto for m in aparte), Decimal('0')),
         'como': como,
+        'efectivo_sin_apuntar': en_mano,
         'traspasos_cuadran': traspaso_neto == 0 and bool(traspasos),
         'bloques': bloques,
         'categorias_hogar': categorias_hogar,

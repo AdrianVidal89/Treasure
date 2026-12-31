@@ -114,6 +114,12 @@ def _lado_extractos(hogar, anio, mes, request):
             'importe': -a_mano,
         },
         {
+            'texto': 'Efectivo sin apuntar',
+            'detalle': 'Lo que ha bajado el efectivo en Evolución y no está apuntado: se ha gastado, '
+                       'pero no pasa por el banco.',
+            'importe': panel['efectivo_sin_apuntar'],
+        },
+        {
             'texto': 'Traspasos y neutros',
             'detalle': 'Entre cuentas importadas se anulan. Lo que queda es dinero que entra o sale '
                        'hacia cuentas cuyos extractos no están (inversión, depósitos, otra persona…).',
