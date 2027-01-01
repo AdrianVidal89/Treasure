@@ -1418,6 +1418,9 @@ class FondoFamiliar(models.Model):
     riesgo = models.PositiveSmallIntegerField(null=True, blank=True,
         help_text="Nivel de riesgo del folleto, de 1 a 7.")
     notas = models.CharField(max_length=300, blank=True, default='', db_default='')
+    disponible = models.BooleanField(default=False, db_default=False,
+        help_text="Una inversión que se puede vender cuando se quiera y se quiere contar "
+                  "como dinero disponible.")
     modo_aportacion = models.CharField(max_length=20, choices=MODO_APORTACION_CHOICES, default='proporcional')
     color = models.CharField(max_length=7, default='#a259ff')
     cuenta_asociada = models.CharField(max_length=150, blank=True, default='',
@@ -1450,14 +1453,22 @@ class FondoFamiliar(models.Model):
         if not self.producto:
             self.producto = 'otra_inversion' if self.tipo_fondo == 'inversion' else 'cuenta'
         self.tipo_fondo = 'inversion' if self.producto in PRODUCTOS_INVERSION else 'comun'
+        if self.tipo_fondo != 'inversion':
+            self.disponible = False  # una cuenta ya lo es siempre
         campos = kwargs.get('update_fields')
         if campos is not None and 'producto' in campos:
-            kwargs['update_fields'] = {*campos, 'tipo_fondo'}
+            kwargs['update_fields'] = {*campos, 'tipo_fondo', 'disponible'}
         super().save(*args, **kwargs)
 
     @property
     def producto_nombre(self):
         return self.get_producto_display()
+
+    @property
+    def es_liquido(self):
+        """¿Cuenta como dinero disponible? Las cuentas, siempre; una inversión,
+        solo si se ha marcado."""
+        return self.tipo_fondo == 'comun' or self.disponible
 
     @property
     def puede_pagar(self):

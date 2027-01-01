@@ -1077,6 +1077,7 @@ def calcular_flujos(hogar, mes=None, anio=None, datos=None):
         'total_ahorro': total_ahorro,
         'ahorro_reservas': ahorro_reservas,
         'total_inversion': total_inversion,
+        'fondos_disponibles': {f.id for f in fondos if f.es_liquido and f.tipo_fondo == 'inversion'},
         'libre_personal': libre_personal,
         'libre_comun': libre_comun,
         'libre_total': libre_total,

@@ -197,7 +197,8 @@ def _lado_evolucion(hogar, anio, mes):
         filas.append({
             'fondo': c['fondo'],
             'nombre': c['fondo'].nombre,
-            'liquido': c['fondo'].tipo_fondo == 'comun',
+            'liquido': c['fondo'].es_liquido,
+            'invertido': c['fondo'].tipo_fondo == 'inversion',
             'antes': antes,
             'ahora': ahora,
             'delta': ahora - antes,
@@ -212,6 +213,7 @@ def _lado_evolucion(hogar, anio, mes):
             'fondo': None,
             'nombre': d['deposito'].nombre,
             'liquido': True,
+            'invertido': False,
             'antes': antes,
             'ahora': ahora,
             'delta': ahora - antes,
@@ -242,9 +244,9 @@ def cuadre_del_mes(hogar, anio, mes, request):
     usados = set()
     if evo['hay']:
         for nombre, datos in sorted(ext['bancos'].items(), key=lambda kv: kv[0].lower()):
-            # Solo lo líquido: un fondo de inversión cambia con la bolsa, no
+            # Solo las cuentas: un fondo de inversión cambia con la bolsa, no
             # con los apuntes, y metido aquí la cuenta nunca cuadraría.
-            suyos = [f for f in evo['filas'] if f['fondo'] and not f['auto'] and f['liquido']
+            suyos = [f for f in evo['filas'] if f['fondo'] and not f['auto'] and not f['invertido']
                      and id(f) not in usados and _encaja(nombre, f['fondo'])]
             usados.update(id(f) for f in suyos)
             delta = sum((f['delta'] for f in suyos), CERO)

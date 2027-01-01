@@ -33,6 +33,19 @@ def _attr(obj, nombre, defecto=''):
     return getattr(obj, nombre, defecto)
 
 
+def sale_de_liquidez(d):
+    """Lo que el mes manda a inversión y deja de ser dinero disponible: todo,
+    menos lo que va a un fondo marcado como disponible. La marca es la de hoy
+    también en los meses cerrados, igual que los saldos con los que se compara."""
+    total = d['total_inversion']
+    disponibles = d.get('fondos_disponibles')
+    if disponibles:
+        total -= sum(((fa.get('total_aportacion_neta') or _CERO) - (fa.get('ingreso_aparte') or _CERO)
+                      for fa in d.get('fondos_aportaciones') or []
+                      if _attr(fa.get('fondo'), 'id', None) in disponibles), _CERO)
+    return total
+
+
 def desglose_ahorro(d):
     """Devuelve el ahorro del mes y a dónde va cada euro.
 

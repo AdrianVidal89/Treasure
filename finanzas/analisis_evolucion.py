@@ -36,6 +36,7 @@ serializa a JSON para el navegador.
 import statistics
 from decimal import Decimal
 
+from .ahorro import sale_de_liquidez
 from .cierres import mes_cerrado
 
 # Horizontes de la proyección, en años.
@@ -96,7 +97,7 @@ def _filas_mensuales(valores_por_mes, flujos_por_mes, meses, gasto_incluye_inver
 
         gasto_prev = flujo['total_gastos_all']
         if gasto_incluye_inversion:
-            gasto_prev += flujo['total_inversion']
+            gasto_prev += sale_de_liquidez(flujo)
         # Ingreso presupuestado = la nómina base, sin los ajustes ni los extras
         # del propio mes (que son justo lo que hace real a un mes).
         ingreso_prev = flujo['ingreso_base_puro_hogar']

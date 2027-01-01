@@ -206,7 +206,7 @@
                     <span class="nom">{% if m == 'liquidez' %}Liquidez{% elif m == 'patrimonio' %}Patrimonio financiero{% else %}Patrimonio total{% endif %}</span>
                     <span class="val">{% if r.valor is not None %}{{ r.valor|euro:0 }}{% else %}—{% endif %}</span>
                     {% if r.cambio is not None %}<span class="cam {% if r.cambio >= 0 %}pos{% else %}neg{% endif %}">{% if r.cambio >= 0 %}+{% endif %}{{ r.cambio|euro:0 }} {{ r.desde }}</span>{% endif %}
-                    <span class="que">{% if m == 'liquidez' %}Cuentas, ahorro y depósitos{% elif m == 'patrimonio' %}Liquidez e inversiones{% else %}Financiero y casas, sin lo que se debe{% endif %}</span>
+                    <span class="que">{% if m == 'liquidez' %}Lo que tienes disponible{% elif m == 'patrimonio' %}Liquidez e inversiones{% else %}Financiero y casas, sin lo que se debe{% endif %}</span>
                 </button>
                 {% endfor %}
             </div>
