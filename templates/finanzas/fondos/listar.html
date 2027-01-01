@@ -21,13 +21,13 @@
     <div class="cifra destacada">
         <span class="cifra-lbl">Dinero disponible</span>
         <span class="cifra-val">{{ liquidez_fondos|euro:0 }}</span>
-        <span class="cifra-sub">cuentas, efectivo y depósitos · {{ saldos_mes }}</span>
+        <span class="cifra-sub">cuentas, efectivo{% if hay_invertido_disponible %}, depósitos e inversiones que puedes vender{% else %} y depósitos{% endif %} · {{ saldos_mes }}</span>
     </div>
     {% if invertido_fondos %}
     <div class="cifra">
         <span class="cifra-lbl">Invertido</span>
         <span class="cifra-val">{{ invertido_fondos|euro:0 }}</span>
-        <span class="cifra-sub">carteras, fondos y acciones · {{ saldos_mes }}</span>
+        <span class="cifra-sub">{% if hay_invertido_disponible %}lo que no cuenta como disponible{% else %}carteras, fondos y acciones{% endif %} · {{ saldos_mes }}</span>
     </div>
     {% endif %}
     <div class="cifra">
@@ -65,7 +65,7 @@
         <div class="fondo-card-acciones">
             <button onclick="editarFondo(this)" data-id="{{ fd.fondo.id|unlocalize }}" data-color="{{ fd.fondo.color }}"
                     data-nombre="{{ fd.fondo.nombre }}" data-cuenta_asociada="{{ fd.fondo.cuenta_asociada }}" data-producto="{{ fd.fondo.producto }}" data-propietario_id="{{ fd.fondo.propietario_id|default_if_none:''|unlocalize }}"
-                    data-interes="{{ fd.fondo.interes|default_if_none:''|unlocalize }}" data-comision="{{ fd.fondo.comision|default_if_none:''|unlocalize }}" data-vencimiento="{{ fd.fondo.vencimiento|date:'Y-m-d' }}" data-isin="{{ fd.fondo.isin }}" data-riesgo="{{ fd.fondo.riesgo|default_if_none:'' }}" data-notas="{{ fd.fondo.notas }}"
+                    data-interes="{{ fd.fondo.interes|default_if_none:''|unlocalize }}" data-comision="{{ fd.fondo.comision|default_if_none:''|unlocalize }}" data-vencimiento="{{ fd.fondo.vencimiento|date:'Y-m-d' }}" data-isin="{{ fd.fondo.isin }}" data-riesgo="{{ fd.fondo.riesgo|default_if_none:'' }}" data-notas="{{ fd.fondo.notas }}" data-disponible="{% if fd.fondo.disponible %}1{% endif %}"
                     class="r-btn" title="Editar fondo"><svg class="icon"><use href="#i-edit"/></svg></button>
             <form method="post" action="{% url 'finanzas:eliminar_fondo' fd.fondo.id %}" style="margin:0;">{% csrf_token %}
                 <button type="submit" class="r-btn" title="Eliminar fondo" onclick="return confirm('¿Eliminar el fondo {{ fd.fondo.nombre|escapejs }}?')"><svg class="icon"><use href="#i-trash"/></svg></button>
@@ -79,6 +79,7 @@
     </div>
     {% endif %}
     <div class="fondo-card-meta">
+        {% if fd.fondo.disponible %}<span class="tag-tipo tag-comun">Cuenta como disponible</span>{% endif %}
         {% if fd.fondo.recibe_nomina %}<span class="tag-tipo tag-cobra">Aquí cobra {{ fd.fondo.titular_nombre }}{% if fd.cobran %} y {{ fd.cobran }}{% endif %}</span>{% elif fd.cobran %}<span class="tag-tipo tag-cobra">Aquí cobra{% if ' y ' in fd.cobran %}n{% endif %} {{ fd.cobran }}</span>{% else %}<span class="tag-tipo tag-{{ fd.fondo.tipo_fondo }}">{{ fd.fondo.producto_nombre }}</span>{% endif %}
         <span title="Titular del fondo (Informe Hacienda)">· {{ fd.fondo.titular_nombre }}</span>
         {% if fd.fondo.cuenta_asociada %}<span>· {{ fd.fondo.cuenta_asociada }}</span>{% endif %}
@@ -188,6 +189,10 @@
                 <select name="producto" id="fondo-producto">{% include "finanzas/fondos/_productos.html" %}</select>
                 <div class="fg-hint">Si un dinero es ahorro se dice en <a href="{% url 'finanzas:vista_distribucion' %}#paso-reparte">Distribución</a>, en cada envío.</div>
             </div>
+            <div class="fg" data-detalle="disponible">
+                <label class="fondo-disponible"><input type="checkbox" name="disponible" id="fondo-disponible" value="1"><span>Cuenta como dinero disponible</span></label>
+                <div class="fg-hint">Márcalo si puedes venderlo cuando quieras y cuentas con ese dinero. Si no, suma en Invertido.</div>
+            </div>
             <div class="fondo-detalles">
                 <div class="fg" data-detalle="interes"><label for="fondo-interes">Interés anual (%)</label><input type="number" name="interes" id="fondo-interes" step="0.001" min="0" max="100" inputmode="decimal"></div>
                 <div class="fg" data-detalle="vencimiento"><label for="fondo-vencimiento">Vence el</label><input type="date" name="vencimiento" id="fondo-vencimiento"></div>
@@ -283,7 +288,9 @@
 .fondos-grupo { grid-column:1 / -1; margin:6px 0 -4px; font-size:0.95rem; }
 .fondo-notas { margin:8px 0 0; font-size:0.78rem; color:var(--muted); line-height:1.5; overflow-wrap:anywhere; }
 .fondo-detalles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:0 12px; }
-.fondo-detalles [hidden] { display:none; }
+.fondo-detalles [hidden], .fg[hidden] { display:none; }
+.fg .fondo-disponible { display:flex; align-items:center; gap:10px; min-height:44px; margin:0; font-size:0.9rem; color:var(--text-color); cursor:pointer; }
+.fondo-disponible input { width:18px; height:18px; flex-shrink:0; accent-color:var(--primary-color); }
 .fondo-card { border-left:4px solid var(--fc); padding:18px 20px; }
 /* Nombre y acciones SIEMPRE en la misma fila; los datos del fondo van debajo,
    a lo ancho: si comparten fila, una cuenta larga empuja los botones. */
@@ -401,6 +408,7 @@ function rellenarFondo(d){
     ['nombre','cuenta_asociada','producto','propietario_id','interes','vencimiento','comision','riesgo','isin','notas'].forEach(function(c){
         document.getElementById('fondo-'+c).value=d[c]||'';
     });
+    document.getElementById('fondo-disponible').checked=!!d.disponible;
     selCByVal('fondo',d.color);
     ajustarDetalles();
     abrir('modal-fondo');

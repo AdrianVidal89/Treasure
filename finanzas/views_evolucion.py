@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 
+from .ahorro import sale_de_liquidez
 from .models import FondoFamiliar, SaldoRealFondo, IngresoRealMes, PRODUCTO_CHOICES
 from .colores import color_valido
 from .views_fondos import producto_valido
@@ -132,7 +133,8 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
                                 incluir_mercado=True, datos=None):
     """
     Devuelve (liquidez, patrimonio).
-    - Liquidez : cuentas (saldos manuales) + depósitos.
+    - Liquidez : cuentas (saldos manuales) + depósitos + inversiones marcadas
+      como disponibles (`FondoFamiliar.es_liquido`).
     - Patrimonio: liquidez + fondos inversion.
         · Saldo manual registrado tiene prioridad.
         · Si `incluir_mercado` y no hay saldo manual → valor_cartera (precio mercado real).
@@ -161,11 +163,10 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
         # depósito (abajo): ignoramos el saldo manual para no duplicar.
         if s.fondo_id in fondos_con_deposito:
             continue
-        if s.fondo.tipo_fondo == 'comun':
+        patrimonio += s.saldo
+        if s.fondo.es_liquido:
             liquidez += s.saldo
-            patrimonio += s.saldo
-        elif s.fondo.tipo_fondo == 'inversion':
-            patrimonio += s.saldo
+        if s.fondo.tipo_fondo == 'inversion':
             inversion_con_saldo.add(s.fondo_id)
 
     if hogar and incluir_mercado:
@@ -175,6 +176,8 @@ def _saldos_liquidez_patrimonio(saldos_qs, hogar=None, fecha_depositos=None,
             valor = f.valor_cartera
             if valor:
                 patrimonio += Decimal(str(valor))
+                if f.es_liquido:
+                    liquidez += Decimal(str(valor))
 
     # Depósitos: dinero disponible → suman en LIQUIDEZ (y por tanto en patrimonio).
     if hogar and fecha_depositos is not None:
@@ -194,11 +197,11 @@ def _delta_esperado_mes(d):
       · Patrimonio crece por todo lo ahorrado: lo que va a inversión sigue
         siendo patrimonio, solo cambia de forma.
       · Liquidez crece por lo ahorrado que se queda líquido, es decir
-        ahorrado − lo que sale hacia fondos de inversión.
+        ahorrado − lo que sale hacia inversiones que no cuentan como disponibles.
     """
     ahorrado = d['ingreso_base_hogar'] - d['total_gastos_all']
     delta_patrimonio = ahorrado
-    delta_liquidez = ahorrado - d['total_inversion']
+    delta_liquidez = ahorrado - sale_de_liquidez(d)
     return delta_liquidez, delta_patrimonio
 
 
@@ -268,7 +271,7 @@ def celdas_del_mes(hogar, año, mes, fondos=None, depositos=None, saldos=None):
                 ) if arrastrado_de else '',
             })
         if valor:
-            if f.tipo_fondo == 'comun':
+            if f.es_liquido:
                 liquidez_mes += valor
             patrimonio_mes += valor
 

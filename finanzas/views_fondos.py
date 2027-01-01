@@ -56,6 +56,8 @@ DETALLES = {
     'comision': ('cartera_gestionada', 'gestion_activa', 'indexado', 'etf', 'cuenta_activos', 'otra_inversion'),
     'riesgo': ('cartera_gestionada', 'gestion_activa', 'indexado', 'etf', 'otra_inversion'),
     'isin': ('gestion_activa', 'indexado', 'etf', 'acciones', 'otra_inversion'),
+    # En el orden del desplegable: todas las inversiones, y ninguna cuenta.
+    'disponible': tuple(p for p, _ in PRODUCTO_CHOICES[1][1]),
 }
 
 
@@ -64,7 +66,9 @@ def _detalles_de_post(request, producto):
     datos = {}
     for campo, productos in DETALLES.items():
         crudo = (request.POST.get(campo) or '').strip() if producto in productos else ''
-        if campo == 'isin':
+        if campo == 'disponible':
+            datos[campo] = bool(crudo)
+        elif campo == 'isin':
             datos[campo] = crudo.upper()[:20]
         elif not crudo:
             datos[campo] = None
@@ -200,6 +204,7 @@ def listar_fondos(request):
         'miembros': hogar.miembros.select_related('user').all(),
         'depositos_data': depositos_data,
         'depositos_total': depositos_total,
+        'hay_invertido_disponible': any(f.es_liquido and f.tipo_fondo == 'inversion' for f in fondos),
         'saldos_mes': (_MESES[_mes_saldos[1]] + ' ' + str(_mes_saldos[0])) if _mes_saldos else '',
         'liquidez_fondos': liquidez_fondos,
         'invertido_fondos': patrimonio_fondos - liquidez_fondos if liquidez_fondos is not None else None,
